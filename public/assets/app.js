@@ -27,8 +27,9 @@ window.onTelegramAuth = async function onTelegramAuth(user) {
   const err = $('[data-login-error]');
   try {
     const data = await api('/api/auth/telegram', { method: 'POST', body: { user } });
-    const next = new URLSearchParams(location.search).get('next');
-    location.href = next || data.redirect || '/account';
+    const next = new URLSearchParams(location.search).get('next') || '';
+    const sameSite = next.startsWith('/') && !next.startsWith('//') && !next.includes('\\');
+    location.href = sameSite ? next : data.redirect || '/account';
   } catch (e) {
     if (err) {
       err.hidden = false;

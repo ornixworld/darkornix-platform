@@ -5,8 +5,9 @@ import { fileURLToPath } from 'node:url';
 import * as db from './lib/db.js';
 import {
   verifyTelegramLogin,
-  createSessionToken,
-  sessionFromRequest,
+  newSessionId,
+  signSessionId,
+  currentSessionId,
   sessionCookie,
   clearSessionCookie,
   botUsername,
@@ -24,6 +25,31 @@ app.disable('x-powered-by');
 
 app.use(express.json({ limit: '8mb' }));
 app.use(express.urlencoded({ extended: false, limit: '1mb' }));
+const CSP = [
+  "default-src 'self'",
+  "script-src 'self' https://telegram.org",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: https:",
+  "font-src 'self' data:",
+  "frame-src https://telegram.org https://oauth.telegram.org",
+  "connect-src 'self'",
+  "form-action 'self'",
+  "base-uri 'none'",
+  "object-src 'none'",
+  "frame-ancestors 'none'",
+].join('; ');
+
+app.use((req, res, next) => {
+  res.setHeader('Content-Security-Policy', CSP);
+  res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+  next();
+});
+
 app.use(express.static(path.join(__dirname, 'public'), { extensions: ['html'], index: 'index.html' }));
 
 /* ---------------- helpers ---------------- */
@@ -42,10 +68,12 @@ function setLangCookie(res, lang) {
 
 async function attachUser(req, res, next) {
   try {
-    const session = sessionFromRequest(req);
+    const sessionId = currentSessionId(req);
+    req.sessionId = sessionId;
     req.user = null;
-    if (session) {
-      const user = await db.getUserByTelegramId(session.t);
+    if (sessionId) {
+      const session = await db.getSessionRow(sessionId);
+      const user = session ? await db.getUserByTelegramId(session.telegram_id) : null;
       if (user) {
         const admins = adminTelegramIds();
         if (!user.is_admin && admins.includes(String(user.telegram_id))) user.is_admin = true;
@@ -78,6 +106,9 @@ function sameOrigin(req, res, next) {
 app.use('/api', sameOrigin);
 
 const attempts = new Map();
+function clientKey(req) {
+  return `ip:${req.ip || 'unknown'}`;
+}
 function rateLimit(key, limit = 20, windowMs = 10 * 60_000) {
   const now = Date.now();
   const rec = attempts.get(key) || { n: 0, reset: now + windowMs };
@@ -112,7 +143,12 @@ app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'public/index.html'
 app.get('/ar', (req, res) => res.redirect(301, '/ar/'));
 app.get('/ar/', (req, res) => res.sendFile(path.join(__dirname, 'public/ar/index.html')));
 
-app.get('/signout', (req, res) => {
+app.get('/signout', async (req, res) => {
+  try {
+    if (req.sessionId) await db.revokeSession(req.sessionId);
+  } catch {
+    /* signing out never fails */
+  }
   res.setHeader('Set-Cookie', clearSessionCookie());
   res.redirect('/');
 });
@@ -317,7 +353,7 @@ app.get('/account', async (req, res, next) => {
 app.get('/orders/:id', async (req, res, next) => {
   try {
     const lang = req.lang;
-    if (!req.user) return res.redirect(`/account?next=${encodeURIComponent(req.originalUrl)}`);
+    if (!req.user) return res.redirect('/account');
     const order = await db.getOrder(req.params.id);
     if (!order || (order.telegram_id !== req.user.telegram_id && !isAdmin(req.user))) {
       return res.status(404).send(
@@ -660,15 +696,18 @@ app.get('/admin', async (req, res, next) => {
 
 app.post('/api/auth/telegram', async (req, res, next) => {
   try {
-    const ip = req.ip || 'unknown';
-    if (!rateLimit(`auth:${ip}`)) return res.status(429).json({ error: 'too many attempts, wait a minute' });
+    if (!rateLimit(`auth:${clientKey(req)}`, 20, 10 * 60_000)) {
+      return res.status(429).json({ error: 'too many attempts, wait a minute' });
+    }
 
     const payload = req.body && req.body.user ? req.body.user : req.body;
     const result = verifyTelegramLogin(payload, process.env.TELEGRAM_BOT_TOKEN || '');
     if (!result.ok) return res.status(401).json({ error: result.error });
 
     const user = await db.upsertUser(result.user);
-    res.setHeader('Set-Cookie', sessionCookie(createSessionToken(user.telegram_id)));
+    const sid = newSessionId();
+    await db.createSessionRow(sid, user.telegram_id, 60 * 60 * 24 * 30);
+    res.setHeader('Set-Cookie', sessionCookie(signSessionId(sid)));
     res.json({
       ok: true,
       user: { telegram_id: user.telegram_id, first_name: user.first_name, username: user.username, is_admin: user.is_admin },
@@ -679,31 +718,11 @@ app.post('/api/auth/telegram', async (req, res, next) => {
   }
 });
 
-app.post('/api/auth/logout', (req, res) => {
-  res.setHeader('Set-Cookie', clearSessionCookie());
-  res.json({ ok: true });
-});
-
-/**
- * Test-only sign-in. Active only when DEV_LOGIN_KEY is set on the server and
- * the caller presents the same value. Used to exercise the full flow while the
- * Telegram widget needs a human thumb; leave the env var unset in production.
- */
-app.post('/api/dev/login', async (req, res, next) => {
+app.post('/api/auth/logout', async (req, res, next) => {
   try {
-    const key = process.env.DEV_LOGIN_KEY || '';
-    if (!key) return res.status(404).json({ error: 'not found' });
-    if (String(req.headers['x-dev-key'] || '') !== key) return res.status(401).json({ error: 'bad key' });
-    const telegramId = Number(req.body.telegram_id);
-    if (!Number.isFinite(telegramId) || telegramId <= 0) return res.status(400).json({ error: 'telegram_id required' });
-    const user = await db.upsertUser({
-      id: telegramId,
-      first_name: req.body.first_name || 'Test',
-      last_name: req.body.last_name || null,
-      username: req.body.username || null,
-    });
-    res.setHeader('Set-Cookie', sessionCookie(createSessionToken(user.telegram_id)));
-    res.json({ ok: true, user: { telegram_id: user.telegram_id, is_admin: user.is_admin } });
+    if (req.sessionId) await db.revokeSession(req.sessionId);
+    res.setHeader('Set-Cookie', clearSessionCookie());
+    res.json({ ok: true });
   } catch (err) {
     next(err);
   }
@@ -806,9 +825,13 @@ app.get('/api/orders/:id/proof', async (req, res, next) => {
     }
     const proof = await db.getProof(order.id);
     if (!proof) return res.status(404).send('no proof');
+    const safeName = String(proof.filename || 'proof')
+      .replace(/[^A-Za-z0-9._-]/g, '_')
+      .slice(0, 80) || 'proof';
     res.setHeader('Content-Type', proof.mime || 'application/octet-stream');
-    res.setHeader('Cache-Control', 'private, max-age=60');
-    res.setHeader('Content-Disposition', `inline; filename="${(proof.filename || 'proof').replace(/["\\]/g, '')}"`);
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Disposition', `attachment; filename="${safeName}"`);
     res.send(proof.bytes);
   } catch (err) {
     next(err);
@@ -927,6 +950,7 @@ async function premiumPayload(telegramId) {
 
 app.get('/api/premium', async (req, res, next) => {
   try {
+    if (!rateLimit(`premium:${clientKey(req)}`, 240, 60_000)) return res.status(429).json({ error: 'too many requests' });
     if (!botApiKeyOk(req) && !isAdmin(req.user)) return res.status(401).json({ error: 'bot token required' });
     const id = Number(req.query.telegram_id);
     if (!Number.isFinite(id) || id <= 0) return res.status(400).json({ error: 'telegram_id required' });
@@ -939,6 +963,7 @@ app.get('/api/premium', async (req, res, next) => {
 
 app.get('/api/premium/batch', async (req, res, next) => {
   try {
+    if (!rateLimit(`premium:${clientKey(req)}`, 240, 60_000)) return res.status(429).json({ error: 'too many requests' });
     if (!botApiKeyOk(req) && !isAdmin(req.user)) return res.status(401).json({ error: 'bot token required' });
     const ids = String(req.query.ids || '')
       .split(',')
@@ -977,9 +1002,9 @@ app.post('/api/premium/grant', async (req, res, next) => {
 app.get('/api/health', async (req, res) => {
   try {
     await db.q('SELECT 1');
-    res.json({ ok: true, db: 'up', bot: botUsername(), admins: adminTelegramIds().length, version: 1 });
+    res.json({ ok: true, db: 'up' });
   } catch (err) {
-    res.status(500).json({ ok: false, db: 'down', error: err.message });
+    res.status(500).json({ ok: false, db: 'down' });
   }
 });
 
