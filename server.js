@@ -1502,29 +1502,73 @@ async function notifyAdminsOfTelegramMessage(update, source = 'webhook') {
   if (refMatch) order = await db.getOrder(refMatch[0].toUpperCase());
   if (!order && from.id) order = await db.latestOpenOrderFor(String(from.id));
 
+  // Photo (largest size) or a document/image file sent as proof.
+  const photo = Array.isArray(msg.photo) && msg.photo.length ? msg.photo[msg.photo.length - 1] : null;
+  const doc = msg.document || null;
+  const media = photo
+    ? { fileId: photo.file_id, size: photo.file_size || 0, mime: 'image/jpeg', name: `telegram-${photo.file_unique_id || Date.now()}.jpg`, kind: 'photo' }
+    : doc
+      ? {
+          fileId: doc.file_id,
+          size: doc.file_size || 0,
+          mime: doc.mime_type || 'application/octet-stream',
+          name: doc.file_name || `telegram-${doc.file_unique_id || Date.now()}`,
+          kind: 'document',
+        }
+      : null;
+
+  let saved = null;
+  if (media && order) {
+    try {
+      if (media.size && media.size > 19 * 1024 * 1024) {
+        saved = { ok: false, reason: 'too large to store (over 19 MB)' };
+      } else {
+        const info = await tg.getFile(media.fileId);
+        const path = info && info.ok && info.result ? info.result.file_path : '';
+        const bytes = await tg.downloadFile(path);
+        if (!bytes) saved = { ok: false, reason: 'telegram would not hand over the file' };
+        else {
+          await db.saveProof(order.id, { filename: media.name, mime: media.mime, bytes });
+          saved = { ok: true, bytes: bytes.length, filename: media.name };
+        }
+      }
+    } catch (err) {
+      saved = { ok: false, reason: err.message };
+    }
+  }
+
   const admins = [...new Set([...(await db.adminIds()), ...adminTelegramIds()])];
   const name = [from.first_name, from.last_name].filter(Boolean).join(' ') || 'unknown';
   const handle = from.username ? '@' + from.username : 'no username';
-  const attachment = msg.photo ? 'photo' : msg.document ? 'document' : msg.video ? 'video' : msg.audio ? 'audio' : '';
   const method = order ? (methodName(order.method, 'en') || order.method) : null;
 
   const lines = [
-    'New payment message on the bot',
+    media ? 'Payment proof sent to the bot' : 'New payment message on the bot',
     order ? `Order: ${order.id}` : 'Order: no reference found in the message',
     order ? `Plan: ${order.plan_name} (${order.days} days)` : null,
     order ? `Amount: ${Number(order.amount_egp)} EGP` : null,
     order ? `Payment method: ${method}` : null,
     order ? `Order status: ${order.status}` : null,
     `From: ${name} (${handle}) · Telegram ID ${from.id || 'unknown'}`,
-    attachment ? `Attachment: ${attachment}` : null,
-    text ? `Message: ${text.slice(0, 400)}` : 'Message: (no text)',
+    media ? `File: ${media.kind}${saved && saved.ok ? ` saved to the order (${Math.round(saved.bytes / 1024)} KB)` : saved ? ` not saved: ${saved.reason}` : ' not attached to an order'}` : null,
+    text ? `Message: ${text.slice(0, 400)}` : null,
     `Admin panel: ${tg.publicBaseUrl()}/admin?tab=orders`,
   ].filter(Boolean);
   const body = lines.join('\n');
 
   const sent = [];
   for (const chatId of admins) {
-    const r = await tg.sendMessage(chatId, body);
+    let r;
+    if (media) {
+      r = media.kind === 'photo' ? await tg.sendPhoto(chatId, media.fileId, body) : await tg.sendDocument(chatId, media.fileId, body);
+      // A photo that Telegram refuses to re-send still gets its details through as text.
+      if (!r || !r.ok) {
+        const fallback = await tg.sendMessage(chatId, body);
+        if (fallback && fallback.ok) r = fallback;
+      }
+    } else {
+      r = await tg.sendMessage(chatId, body);
+    }
     const ok = !!(r && r.ok);
     const messageId = r && r.result ? r.result.message_id : null;
     await db
@@ -1539,7 +1583,7 @@ async function notifyAdminsOfTelegramMessage(update, source = 'webhook') {
       .catch(() => {});
     sent.push({ chatId, ok, messageId, error: ok ? null : (r && r.description) || 'send failed' });
   }
-  return { ok: sent.some((x) => x.ok), order: order ? order.id : null, admins, sent };
+  return { ok: sent.some((x) => x.ok), order: order ? order.id : null, proof: saved, admins, sent };
 }
 
 async function runPendingBotSelfTest() {
@@ -1673,4 +1717,5 @@ async function initWarm() {
   console.error('[darkornix] gave up initialising the database');
 }
 
+export { notifyAdminsOfTelegramMessage };
 export default server;
