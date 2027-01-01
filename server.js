@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 import * as db from './lib/db.js';
 import * as tg from './lib/telegram.js';
+import * as lic from './lib/licenses.js';
 import {
   verifyTelegramLogin,
   newSessionId,
@@ -564,14 +565,14 @@ app.get('/admin', async (req, res, next) => {
       );
     }
 
-    const tab = ['orders', 'users', 'plans', 'settings'].includes(String(req.query.tab)) ? String(req.query.tab) : 'orders';
+    const tab = ['orders', 'users', 'plans', 'settings', 'licenses'].includes(String(req.query.tab)) ? String(req.query.tab) : 'orders';
     const filter = String(req.query.status || 'open');
     const counts = await db.orderCounts();
 
     const statusFilter =
       filter === 'open' ? ['awaiting_payment', 'proof_submitted'] : filter === 'all' ? null : [filter];
 
-    const [orders, users, plans, settings, keys, apiLog] = await Promise.all([
+    const [orders, users, plans, settings, keys, apiLog, licenses] = await Promise.all([
       tab === 'orders'
         ? db.listOrders({
             status: statusFilter && statusFilter.length === 1 ? statusFilter[0] : 'all',
@@ -583,6 +584,7 @@ app.get('/admin', async (req, res, next) => {
       tab === 'settings' ? db.getSettings() : Promise.resolve({}),
       tab === 'settings' ? db.listApiKeys() : Promise.resolve([]),
       tab === 'settings' ? db.recentApiRequests(30) : Promise.resolve([]),
+      tab === 'licenses' ? lic.list(200) : Promise.resolve([]),
     ]);
 
     const filteredOrders = statusFilter ? orders.filter((o) => statusFilter.includes(o.status)) : orders;
@@ -748,7 +750,7 @@ app.get('/admin', async (req, res, next) => {
       }
     </div>`;
 
-    const tabs = ['orders', 'users', 'plans', 'settings']
+    const tabs = ['orders', 'users', 'plans', 'licenses', 'settings']
       .map(
         (k) =>
           `<a class="tab${tab === k ? ' tab--on' : ''}" href="/admin?tab=${k}">${esc(t(lang, `admin.${k}`))}${
@@ -876,6 +878,57 @@ app.get('/admin', async (req, res, next) => {
       </form>`
         : ''
     }
+
+    ${tab === 'licenses' ? `
+    <div class="panel">
+      <div class="panel__head"><h2 class="app-h2">${lang === 'ar' ? 'أكواد تفعيل راصد' : 'Rasid license codes'}</h2></div>
+      <p class="hint">${lang === 'ar'
+        ? 'كل كود يعمل على جهاز واحد فقط. الموافقة على طلب تنشئ الكود وترسله للعميل على تليجرام تلقائياً. الإلغاء يوقف التطبيق عند أول فحص.'
+        : 'Each code binds to one device. Approving a request creates the code and sends it to the buyer on Telegram. Revoking stops the app at its next check.'}</p>
+      <form class="form" data-lic-form>
+        <div class="field-row">
+          <div class="field"><label>${lang === 'ar' ? 'رقم تليجرام للعميل (اختياري)' : 'Customer Telegram ID (optional)'}</label><input name="telegram_id" inputmode="numeric" placeholder="123456789"></div>
+          <div class="field"><label>${lang === 'ar' ? 'المدة بالأيام (فارغ = مدى الحياة)' : 'Days (empty = lifetime)'}</label><input name="days" type="number" min="1" placeholder="30"></div>
+        </div>
+        <div class="field"><label>${lang === 'ar' ? 'ملاحظة' : 'Note'}</label><input name="note" placeholder="${lang === 'ar' ? 'بيع خارج تليجرام' : 'sold outside Telegram'}"></div>
+        <div class="form__actions">
+          <button class="btn btn--primary btn--sm" type="submit">${lang === 'ar' ? 'أنشئ كود' : 'Generate code'}</button>
+          <button class="btn btn--ghost btn--sm" type="button" data-lic-quick="30">${lang === 'ar' ? '30 يوم' : '30 days'}</button>
+          <button class="btn btn--ghost btn--sm" type="button" data-lic-quick="90">${lang === 'ar' ? '90 يوم' : '90 days'}</button>
+          <button class="btn btn--ghost btn--sm" type="button" data-lic-quick="life">${lang === 'ar' ? 'مدى الحياة' : 'Lifetime'}</button>
+        </div>
+      </form>
+      ${licenses.length
+        ? `<table class="tbl tbl--admin"><thead><tr>
+            <th>${lang === 'ar' ? 'الكود' : 'Code'}</th>
+            <th>${lang === 'ar' ? 'العميل' : 'Owner'}</th>
+            <th>${lang === 'ar' ? 'الجهاز' : 'Device'}</th>
+            <th>${lang === 'ar' ? 'التفعيل' : 'Activated'}</th>
+            <th>${lang === 'ar' ? 'ينتهي' : 'Expires'}</th>
+            <th>${lang === 'ar' ? 'الحالة' : 'Status'}</th>
+            <th></th>
+          </tr></thead><tbody>
+          ${licenses
+            .map((l) => {
+              const badge = l.status === 'revoked' || l.status === 'expired' ? 'rejected' : l.status === 'pending' ? 'pending' : 'approved';
+              const label = l.status === 'pending' ? (lang === 'ar' ? 'طلب جديد' : 'requested') : l.status;
+              return `<tr>
+                <td class="mono">${l.code ? esc(l.code) : '—'}</td>
+                <td>${l.telegram_id ? `${esc(l.first_name || '')}<div class="muted small mono">${esc(l.telegram_id)}</div>` : `<span class="muted small">${lang === 'ar' ? 'بدون' : 'none'}</span>`}</td>
+                <td class="muted small">${l.device_name ? esc(l.device_name) + '<br>' : ''}${l.device_id ? `<span class="mono">${esc(String(l.device_id).slice(0, 24))}…</span>` : '—'}</td>
+                <td class="muted small">${l.activated_at ? esc(fmtDateTime(l.activated_at, lang)) : '—'}</td>
+                <td class="muted small">${l.expires_at ? esc(fmtDate(l.expires_at, lang)) : l.days ? '—' : (lang === 'ar' ? 'مدى الحياة' : 'lifetime')}</td>
+                <td><span class="badge badge--${badge}">${esc(label)}</span>${l.days ? `<div class="muted small">${esc(l.days)} ${lang === 'ar' ? 'يوم' : 'days'}</div>` : ''}</td>
+                <td>
+                  ${l.status === 'pending' ? `<button class="btn btn--primary btn--sm" data-lic-approve="${esc(l.id)}">${lang === 'ar' ? 'وافق وابعت' : 'Approve and send'}</button>` : ''}
+                  ${l.status === 'issued' || l.status === 'active' ? `<button class="btn btn--ghost btn--sm" data-lic-revoke="${esc(l.id)}">${lang === 'ar' ? 'إلغاء' : 'Revoke'}</button>` : ''}
+                </td>
+              </tr>`;
+            })
+            .join('')}
+          </tbody></table>`
+        : `<p class="hint">${lang === 'ar' ? 'لا توجد أكواد بعد. أنشئ واحداً من النموذج أعلاه أو من طلب يصل من البوت.' : 'No codes yet. Generate one above, or approve a request that arrives from the bot.'}</p>`}
+    </div>` : ''}
     ${tab === 'settings' ? settingsForm : ''}
   </div>
 </section>`;
@@ -1475,18 +1528,158 @@ app.get('/api/health', async (req, res) => {
   }
 });
 
-app.use((req, res) => {
-  if (req.path.startsWith('/api/')) return res.status(404).json({ error: 'not found' });
-  res.status(404).sendFile(path.join(__dirname, 'public/index.html'));
+/* ---------- Rasid: licenses and reports ---------- */
+
+function bearer(req) {
+  const h = String(req.headers.authorization || '');
+  const m = h.match(/^Bearer\s+(.+)$/i);
+  return m ? m[1].trim() : String((req.body && req.body.token) || req.query.token || '');
+}
+
+async function sendLicenseCode(row) {
+  if (!row || !row.telegram_id) return { ok: false, reason: 'no telegram id on this license' };
+  const product = row.product_id === 'rasid' ? 'Rasid' : row.product_id;
+  const plan = row.days ? `${row.days} يوم` : 'مدى الحياة';
+  const text = [
+    `كود تفعيل ${product}:`,
+    row.code,
+    '',
+    `المدة: ${plan}`,
+    '',
+    'افتح التطبيق، الصق الكود في شاشة التفعيل، واضغط تفعيل. الكود يعمل على جهاز واحد فقط.',
+  ].join('\n');
+  return tg.sendMessage(row.telegram_id, text);
+}
+
+app.post('/api/license/activate', async (req, res, next) => {
+  try {
+    if (!rateLimit(`lic-act:${clientKey(req)}`, 10, 60_000)) return res.status(429).json({ ok: false, error: 'too many requests' });
+    const { code, device_id, device_name } = req.body || {};
+    if (!code || !device_id) return res.status(400).json({ ok: false, error: 'code and device_id are required' });
+    const result = await lic.activate({
+      code,
+      deviceId: String(device_id).slice(0, 200),
+      deviceName: device_name ? String(device_name).slice(0, 200) : null,
+    });
+    if (!result.ok) return res.status(result.status).json({ ok: false, error: result.error });
+    const row = result.license;
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      ok: true,
+      token: result.token,
+      product: row.product_id,
+      plan: row.days ? `${row.days} days` : 'lifetime',
+      expires_at: row.expires_at,
+      activated_at: row.activated_at,
+    });
+  } catch (err) {
+    next(err);
+  }
 });
 
-app.use((err, req, res, next) => {
-  console.error('[error]', err);
-  if (req.path.startsWith('/api/')) return res.status(500).json({ error: 'server error' });
-  res.status(500).send('Server error');
+app.post('/api/license/verify', async (req, res, next) => {
+  try {
+    if (!rateLimit(`lic-ver:${clientKey(req)}`, 120, 60_000)) return res.status(429).json({ valid: false, reason: 'too many requests' });
+    const token = bearer(req);
+    if (!token) return res.status(400).json({ valid: false, reason: 'token required' });
+    const device = (req.body && req.body.device_id) || req.query.device_id || null;
+    const result = await lic.verify(token, device ? String(device).slice(0, 200) : null);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(result);
+  } catch (err) {
+    next(err);
+  }
 });
 
-const port = Number(process.env.PORT || 3000);
+app.post('/api/reports', async (req, res, next) => {
+  try {
+    if (!rateLimit(`rep:${clientKey(req)}`, 20, 60_000)) return res.status(429).json({ ok: false, error: 'too many requests' });
+    const token = bearer(req);
+    const check = await lic.verify(token);
+    if (!check.valid) return res.status(401).json({ ok: false, error: check.reason });
+    const { title, html } = req.body || {};
+    if (!html || typeof html !== 'string') return res.status(400).json({ ok: false, error: 'html is required' });
+    const clean = lic.sanitizeReportHtml(html);
+    const id = await lic.saveReport({ licenseId: Number(check.license_id), title, html: clean });
+    res.json({ ok: true, id, url: `${tg.publicBaseUrl()}/r/${id}` });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.get('/r/:id', async (req, res, next) => {
+  try {
+    const report = await lic.getReport(req.params.id);
+    if (!report) return res.status(404).type('html').send('<!doctype html><meta charset="utf-8"><title>404</title><p dir="rtl">التقرير غير موجود.</p>');
+    res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data: https:; font-src data:");
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.type('html').send(`<!doctype html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${String(report.title || 'تقرير راصد').replace(/[<>&]/g, '')}</title>
+<style>
+:root{color-scheme:dark}
+body{margin:0;padding:18px;background:#0b0d10;color:#e7ebf0;font:16px/1.7 "Segoe UI",Tahoma,Arial,sans-serif}
+.wrap{max-width:820px;margin:0 auto}
+.brand{display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border:1px solid #232a33;border-radius:12px;margin-bottom:14px;font-size:13px;color:#9aa6b2}
+h1,h2,h3{line-height:1.35;margin:18px 0 8px}
+table{width:100%;border-collapse:collapse;margin:10px 0;font-size:14px}
+th,td{border:1px solid #232a33;padding:8px;text-align:right}
+code,pre{background:#141a21;border-radius:8px;padding:2px 6px;direction:ltr;display:inline-block}
+pre{display:block;overflow:auto;padding:12px}
+img{max-width:100%;height:auto;border-radius:8px}
+</style></head>
+<body><div class="wrap">
+<div class="brand"><b>راصد</b><span>تقرير مشترك</span></div>
+${report.html}
+</div></body></html>`);
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/api/admin/licenses', requireAdmin, async (req, res, next) => {
+  try {
+    const { telegram_id, days, note } = req.body || {};
+    const row = await lic.createIssued({
+      days: days === null || days === undefined || days === '' ? null : Math.max(1, Math.min(3650, Number(days))),
+      telegramId: telegram_id ? Number(telegram_id) : null,
+      note: note || '',
+      issuedBy: String(req.user.telegram_id),
+    });
+    let sent = null;
+    if (row && row.telegram_id) sent = await sendLicenseCode(row);
+    res.json({ ok: true, license: row, sent: sent ? { ok: Boolean(sent.ok), error: sent.ok ? null : sent.description } : null });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/api/admin/licenses/:id/approve', requireAdmin, async (req, res, next) => {
+  try {
+    const days = req.body && req.body.days !== undefined && req.body.days !== null && req.body.days !== ''
+      ? Math.max(1, Math.min(3650, Number(req.body.days)))
+      : null;
+    const row = await lic.issue(Number(req.params.id), { days, issuedBy: String(req.user.telegram_id) });
+    if (!row) return res.status(404).json({ error: 'license not found' });
+    const sent = await sendLicenseCode(row);
+    res.json({ ok: true, license: row, sent: { ok: Boolean(sent && sent.ok), error: sent && !sent.ok ? sent.description || sent.reason : null } });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/api/admin/licenses/:id/revoke', requireAdmin, async (req, res, next) => {
+  try {
+    const row = await lic.revoke(Number(req.params.id), String(req.user.telegram_id));
+    if (!row) return res.status(404).json({ error: 'license not found or already revoked' });
+    res.json({ ok: true, license: row });
+  } catch (err) {
+    next(err);
+  }
+});
+
 /* ---------- Telegram: admin notification when a customer messages the bot ---------- */
 
 const ORDER_REF_RE = /\bDX-[A-Z0-9]{6}\b/i;
@@ -1615,12 +1808,116 @@ async function runPendingBotSelfTest() {
   }
 }
 
+/* The bot is admin-only: the owner issues codes from his own Telegram.
+   Anyone else gets no reply of any kind. */
+
+async function isAdminTelegram(id) {
+  const s = String(id || '');
+  if (!s) return false;
+  if (adminTelegramIds().includes(s)) return true;
+  try {
+    return (await db.adminIds()).includes(s);
+  } catch {
+    return false;
+  }
+}
+
+const BOT_HELP = [
+  'أوامر البوت:',
+  '/code 30 — كود لمدة 30 يوم',
+  '/code 90 ملاحظة — كود لمدة 90 يوم مع ملاحظة',
+  '/code life — كود مدى الحياة',
+  '/codes — آخر الأكواد وحالتها',
+  '/revoke RSID-XXXX-XXXX-XXXX — إلغاء كود',
+].join('\n');
+
+async function handleAdminBotMessage(msg) {
+  const chatId = msg.chat && msg.chat.id;
+  const text = String(msg.text || '').trim();
+  const [head, ...rest] = text.split(/\s+/);
+  const cmd = head.replace(/@.*$/, '').toLowerCase();
+
+  if (cmd === '/start' || cmd === '/help' || cmd === 'help') {
+    await tg.sendMessage(chatId, BOT_HELP);
+    return;
+  }
+
+  if (cmd === '/code' || cmd === '/كود') {
+    const first = (rest[0] || '').toLowerCase();
+    let days = null;
+    let noteParts = rest;
+    if (['life', 'lifetime', 'مدى', 'مدي', 'مدىالحياة'].includes(first)) {
+      days = null;
+      noteParts = rest.slice(1);
+    } else if (/^\d+$/.test(first)) {
+      days = Math.max(1, Math.min(3650, Number(first)));
+      noteParts = rest.slice(1);
+    } else {
+      days = 30;
+    }
+    const note = noteParts.join(' ').slice(0, 120);
+    const row = await lic.createIssued({ days, note, issuedBy: `bot:${chatId}` });
+    await tg.sendMessage(
+      chatId,
+      [
+        `كود راسد: ${row.code}`,
+        `المدة: ${days ? days + ' يوم' : 'مدى الحياة'}`,
+        note ? `ملاحظة: ${note}` : null,
+        '',
+        'أرسله للعميل كما هو. يعمل على جهاز واحد فقط.',
+      ].filter(Boolean).join('\n')
+    );
+    return;
+  }
+
+  if (cmd === '/codes' || cmd === '/اكواد' || cmd === '/الأكواد') {
+    const rows = await lic.list(10);
+    if (!rows.length) {
+      await tg.sendMessage(chatId, 'لا توجد أكواد بعد.');
+      return;
+    }
+    const lines = rows.map((r) => {
+      const state = r.status === 'pending' ? 'بانتظار' : r.status;
+      const plan = r.days ? `${r.days} يوم` : 'مدى الحياة';
+      const who = r.telegram_id ? ` · ${r.telegram_id}` : r.device_name ? ` · ${r.device_name}` : '';
+      return `${r.code || '(بدون كود) #' + r.id} — ${state} — ${plan}${who}`;
+    });
+    await tg.sendMessage(chatId, ['آخر الأكواد:', ...lines].join('\n'));
+    return;
+  }
+
+  if (cmd === '/revoke' || cmd === '/الغاء' || cmd === '/إلغاء') {
+    const target = (rest[0] || '').trim();
+    if (!target) {
+      await tg.sendMessage(chatId, 'اكتب الكود بعد الأمر: /revoke RSID-XXXX-XXXX-XXXX');
+      return;
+    }
+    const row = /^\d+$/.test(target) ? await lic.byId(Number(target)) : await lic.byCode(target);
+    if (!row) {
+      await tg.sendMessage(chatId, 'الكود غير موجود.');
+      return;
+    }
+    const done = await lic.revoke(row.id, `bot:${chatId}`);
+    await tg.sendMessage(chatId, done ? `تم إلغاء الكود ${row.code}. التطبيق هيرفضه من أول فحص.` : 'الكود ملغي بالفعل.');
+    return;
+  }
+
+  await tg.sendMessage(chatId, BOT_HELP);
+}
+
 app.post('/api/telegram/webhook', async (req, res, next) => {
   try {
     const expected = tg.webhookSecret();
     const got = String(req.headers['x-telegram-bot-api-secret-token'] || '');
     if (!expected || got !== expected) return res.status(401).json({ ok: false });
     res.json({ ok: true });
+    const msg = req.body && (req.body.message || req.body.edited_message);
+    if (!msg) return;
+    const fromId = msg.from && msg.from.id;
+    if (await isAdminTelegram(fromId)) {
+      handleAdminBotMessage(msg).catch((err) => console.error('[bot] admin command failed:', err.message));
+      return;
+    }
     notifyAdminsOfTelegramMessage(req.body, 'webhook').catch((err) =>
       console.error('[bot] notify failed:', err.message)
     );
@@ -1671,6 +1968,18 @@ app.get('/api/admin/telegram/status', requireAdmin, async (req, res, next) => {
   }
 });
 
+app.use((req, res) => {
+  if (req.path.startsWith('/api/')) return res.status(404).json({ error: 'not found' });
+  res.status(404).sendFile(path.join(__dirname, 'public/index.html'));
+});
+
+app.use((err, req, res, next) => {
+  console.error('[error]', err);
+  if (req.path.startsWith('/api/')) return res.status(500).json({ error: 'server error' });
+  res.status(500).send('Server error');
+});
+
+const port = Number(process.env.PORT || 3000);
 const server = app.listen(port, () => {
   console.log(`[darkornix] listening on ${port}`);
 });
@@ -1703,6 +2012,7 @@ async function initWarm() {
   for (let i = 0; i < 20; i += 1) {
     try {
       await db.initDb();
+      await lic.initLicenses();
       console.log('[darkornix] database ready');
       checkBotToken();
       tg.setWebhook()

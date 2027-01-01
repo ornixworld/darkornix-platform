@@ -319,3 +319,72 @@ $$('[data-copyable]').forEach((el) =>
     }
   })
 );
+
+/* ---------- admin: Rasid license codes ---------- */
+
+(function licenseAdmin() {
+  $$('[data-lic-approve]').forEach((btn) =>
+    btn.addEventListener('click', async () => {
+      const days = prompt('Duration in days, empty for lifetime:', '30');
+      if (days === null) return;
+      btn.disabled = true;
+      try {
+        const r = await api(`/api/admin/licenses/${btn.dataset.licApprove}/approve`, {
+          method: 'POST',
+          body: { days: days === '' ? null : Number(days) },
+        });
+        if (r.sent && !r.sent.ok) alert('Code created but Telegram did not deliver it: ' + (r.sent.error || 'unknown'));
+        location.reload();
+      } catch (err) {
+        btn.disabled = false;
+        alert(err.message);
+      }
+    })
+  );
+
+  $$('[data-lic-revoke]').forEach((btn) =>
+    btn.addEventListener('click', async () => {
+      if (!confirm('Revoke this code? The app will be refused at its next check.')) return;
+      try {
+        await api(`/api/admin/licenses/${btn.dataset.licRevoke}/revoke`, { method: 'POST' });
+        location.reload();
+      } catch (err) {
+        alert(err.message);
+      }
+    })
+  );
+
+  $$('[data-lic-quick]').forEach((btn) =>
+    btn.addEventListener('click', () => {
+      const form = $('[data-lic-form]');
+      if (!form) return;
+      const days = form.querySelector('[name="days"]');
+      if (days) days.value = btn.dataset.licQuick === 'life' ? '' : btn.dataset.licQuick;
+      form.requestSubmit();
+    })
+  );
+
+  const form = $('[data-lic-form]');
+  if (form)
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const f = new FormData(form);
+      const btn = form.querySelector('button');
+      btn.disabled = true;
+      try {
+        const r = await api('/api/admin/licenses', {
+          method: 'POST',
+          body: {
+            telegram_id: f.get('telegram_id') ? Number(f.get('telegram_id')) : null,
+            days: f.get('days') === '' ? null : Number(f.get('days')),
+            note: f.get('note') || '',
+          },
+        });
+        if (r.sent && !r.sent.ok) alert('Code created but Telegram did not deliver it: ' + (r.sent.error || 'unknown'));
+        location.reload();
+      } catch (err) {
+        btn.disabled = false;
+        alert(err.message);
+      }
+    });
+})();
