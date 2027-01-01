@@ -1530,6 +1530,17 @@ app.get('/api/health', async (req, res) => {
 
 /* ---------- Rasid: licenses and reports ---------- */
 
+// Every license and report call is logged with its status, so a failed
+// activation from the phone app can be traced without guessing.
+app.use(['/api/license', '/api/reports'], (req, res, next) => {
+  const started = Date.now();
+  res.on('finish', () => {
+    console.log(`[lic] ${req.method} ${req.path} ${res.statusCode} ${Date.now() - started}ms ${clientKey(req)}`);
+  });
+  next();
+});
+
+
 function bearer(req) {
   const h = String(req.headers.authorization || '');
   const m = h.match(/^Bearer\s+(.+)$/i);
