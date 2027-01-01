@@ -67,7 +67,7 @@ app.use((req, res, next) => {
   next();
 });
 
-app.use(express.static(path.join(__dirname, 'public'), { extensions: ['html'], index: 'index.html' }));
+app.use(express.static(path.join(__dirname, 'public'), { extensions: ['html'], index: false }));
 
 /* ---------------- helpers ---------------- */
 
@@ -1097,6 +1097,13 @@ const SETTING_KEYS = [
   'payment_note_en',
   'payment_note_ar',
   'currency',
+  'free_files',
+  'free_file_mb',
+  'free_referrals',
+  'hero_title_en',
+  'hero_title_ar',
+  'hero_sub_en',
+  'hero_sub_ar',
 ];
 
 app.post('/api/admin/settings', requireAdmin, async (req, res, next) => {
