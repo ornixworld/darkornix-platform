@@ -50,6 +50,17 @@ app.use((req, res, next) => {
   next();
 });
 
+app.use((req, res, next) => {
+  const started = Date.now();
+  res.on('finish', () => {
+    const ms = Date.now() - started;
+    if (req.path === '/api/health' || ms > 2000) {
+      console.log(`[req] ${req.method} ${req.path} ${res.statusCode} ${ms}ms ${req.get('user-agent') || '-'}`);
+    }
+  });
+  next();
+});
+
 app.use(express.static(path.join(__dirname, 'public'), { extensions: ['html'], index: 'index.html' }));
 
 /* ---------------- helpers ---------------- */
