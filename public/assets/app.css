@@ -327,3 +327,8 @@ input[type="file"]::file-selector-button {
   cursor: pointer;
 }
 input[type="file"]::file-selector-button:hover { border-color: rgba(255, 255, 255, 0.34); }
+.tg-send { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }
+.tg-send .hint { margin: 8px 0 0; }
+.panel > .app-h2 { margin-top: 22px; }
+.panel > .app-h2:first-child { margin-top: 0; }
+.pay-row b.mono { direction: ltr; unicode-bidi: isolate; }

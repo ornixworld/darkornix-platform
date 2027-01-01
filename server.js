@@ -422,6 +422,15 @@ app.get('/orders/:id', async (req, res, next) => {
     const configured = chosen ? chosen.isConfigured(settings) : false;
     const canUpload = order.status !== 'approved';
 
+    const tgText = t(lang, 'order.tg_text', {
+      id: order.id,
+      plan: order.plan_name,
+      amount: Number(order.amount_egp),
+      currency: t(lang, 'common.egp'),
+      method: methodName(order.method, lang),
+    });
+    const tgHref = `https://t.me/${botUsername()}?text=${encodeURIComponent(tgText)}`;
+
     const instr = offered
       .map((m) => {
         const rows = m.instructions
@@ -491,6 +500,10 @@ app.get('/orders/:id', async (req, res, next) => {
                </form>`
             : `<p class="hint hint--ok">${esc(t(lang, 'order.approved'))}</p>`
         }
+        <div class="tg-send">
+          <a class="btn btn--ghost btn--sm" href="${esc(tgHref)}" target="_blank" rel="noopener"><svg aria-hidden="true"><use href="#i-send"/></svg>${esc(t(lang, 'order.tg_btn'))}</a>
+          <p class="hint">${esc(t(lang, 'order.tg_hint'))}</p>
+        </div>
       </div>
 
       <div>
