@@ -1,5 +1,6 @@
 import express from 'express';
 import path from 'node:path';
+import fsp from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
 import * as db from './lib/db.js';
@@ -13,7 +14,12 @@ import {
   botUsername,
   adminTelegramIds,
   botApiKeyOk,
+  newApiKeyToken,
+  hashApiKey,
+  apiKeyFromRequest,
+  API_SCOPES,
 } from './lib/auth.js';
+import { applySiteSettings, escapeHtml } from './lib/site.js';
 import { t, normalizeLang } from './lib/i18n.js';
 import { page, esc, money, fmtDate, fmtDateTime, statusBadge, loginBlock } from './lib/view.js';
 import { publicMethods, methodById, methodName, METHODS } from './lib/payments.js';
@@ -150,9 +156,34 @@ async function approveOrder(order, actorTelegramId, note) {
 
 /* ---------------- marketing pages ---------------- */
 
-app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'public/index.html')));
+async function sendMarketing(res, file, lang) {
+  const [plans, settings] = await Promise.all([db.listPlans(true), db.getSettings()]);
+  const html = await fsp.readFile(path.join(__dirname, file), 'utf8');
+  res.type('html').send(
+    applySiteSettings(html, {
+      lang,
+      plans,
+      settings,
+      botUrl: settings.bot_url || `https://t.me/${botUsername()}`,
+    })
+  );
+}
+
+app.get('/', async (req, res, next) => {
+  try {
+    await sendMarketing(res, 'public/index.html', 'en');
+  } catch (err) {
+    next(err);
+  }
+});
 app.get('/ar', (req, res) => res.redirect(301, '/ar/'));
-app.get('/ar/', (req, res) => res.sendFile(path.join(__dirname, 'public/ar/index.html')));
+app.get('/ar/', async (req, res, next) => {
+  try {
+    await sendMarketing(res, 'public/ar/index.html', 'ar');
+  } catch (err) {
+    next(err);
+  }
+});
 
 app.get('/signout', async (req, res) => {
   try {
@@ -178,9 +209,9 @@ app.get('/plans', async (req, res, next) => {
         <p class="tier__lead">${esc(lang === 'ar' ? p.note_ar || '' : p.note_en || '')}</p>
         <div class="price"><b>${esc(money(p.price_egp, lang))}</b><span>${esc(t(lang, 'plans.days_n', { n: p.days }))}</span></div>
         <ul>
-          <li><svg aria-hidden="true"><use href="#i-check"/></svg><span><b>10</b> hosted files</span></li>
-          <li><svg aria-hidden="true"><use href="#i-check"/></svg><span><b>200 MB</b> per file</span></li>
-          <li><svg aria-hidden="true"><use href="#i-check"/></svg><span>Auto-restart always on</span></li>
+          <li><svg aria-hidden="true"><use href="#i-check"/></svg><span>${esc(t(lang, 'plans.feat_files', { n: p.files_limit }))}</span></li>
+          <li><svg aria-hidden="true"><use href="#i-check"/></svg><span>${esc(t(lang, 'plans.feat_size', { n: p.file_mb + ' MB' }))}</span></li>
+          <li><svg aria-hidden="true"><use href="#i-check"/></svg><span>${esc(t(lang, 'plans.feat_restart'))}</span></li>
         </ul>
         ${
           req.user
@@ -313,13 +344,13 @@ app.get('/account', async (req, res, next) => {
       </div>
 
       <div class="panel">
-        <div class="panel__head"><h2 class="app-h2">Telegram</h2></div>
+        <div class="panel__head"><h2 class="app-h2">${esc(t(lang, 'common.telegram'))}</h2></div>
         <dl class="kv">
           <dt>${esc(t(lang, 'login.as'))}</dt>
           <dd>${esc([req.user.first_name, req.user.last_name].filter(Boolean).join(' ') || '—')}${
             req.user.username ? ` <span class="muted">@${esc(req.user.username)}</span>` : ''
           }</dd>
-          <dt>Telegram ID</dt>
+          <dt>${esc(t(lang, 'common.telegram'))} ID</dt>
           <dd class="mono">${esc(req.user.telegram_id)}</dd>
           <dt>${esc(t(lang, 'account.premium'))}</dt>
           <dd>${prem.premium ? esc(fmtDate(prem.premium_until, lang)) : esc(t(lang, 'common.none'))}</dd>
@@ -374,7 +405,7 @@ app.get('/orders/:id', async (req, res, next) => {
           user: req.user,
           active: 'account',
           path: '/account',
-          content: `<section class="section section--tight"><div class="wrap narrow"><div class="panel"><h1 class="app-h1">404</h1><p class="app-lead">Order not found.</p><a class="btn btn--ghost" href="/account">${esc(t(lang, 'nav.account'))}</a></div></div></section>`,
+          content: `<section class="section section--tight"><div class="wrap narrow"><div class="panel"><h1 class="app-h1">404</h1><p class="app-lead">${esc(t(lang, 'order.not_found'))}</p><a class="btn btn--ghost" href="/account">${esc(t(lang, 'nav.account'))}</a></div></div></section>`,
         })
       );
     }
@@ -512,7 +543,7 @@ app.get('/admin', async (req, res, next) => {
     const statusFilter =
       filter === 'open' ? ['awaiting_payment', 'proof_submitted'] : filter === 'all' ? null : [filter];
 
-    const [orders, users, plans, settings] = await Promise.all([
+    const [orders, users, plans, settings, keys, apiLog] = await Promise.all([
       tab === 'orders'
         ? db.listOrders({
             status: statusFilter && statusFilter.length === 1 ? statusFilter[0] : 'all',
@@ -522,9 +553,17 @@ app.get('/admin', async (req, res, next) => {
       tab === 'users' ? (req.query.q ? db.searchUsers(req.query.q) : db.recentUsers(40)) : Promise.resolve([]),
       tab === 'plans' ? db.listPlans(false) : Promise.resolve([]),
       tab === 'settings' ? db.getSettings() : Promise.resolve({}),
+      tab === 'settings' ? db.listApiKeys() : Promise.resolve([]),
+      tab === 'settings' ? db.recentApiRequests(30) : Promise.resolve([]),
     ]);
 
     const filteredOrders = statusFilter ? orders.filter((o) => statusFilter.includes(o.status)) : orders;
+
+    const settingsForSetup = tab === 'settings' ? settings : await db.getSettings();
+    const paymentsReady = Boolean((settingsForSetup.vodafone_number || '').trim() || (settingsForSetup.instapay_handle || '').trim());
+    const plansForSetup = tab === 'plans' ? plans : await db.listPlans(false);
+    const pricesReady = plansForSetup.every((p) => Number(p.price_egp) > 0);
+    const needsSetup = !paymentsReady || !pricesReady;
 
     const orderRows = filteredOrders
       .map((o) => {
@@ -581,6 +620,11 @@ app.get('/admin', async (req, res, next) => {
           <div class="field"><label>${esc(t(lang, 'admin.plan_days'))}</label><input name="days" type="number" min="1" value="${esc(p.days)}"></div>
           <div class="field"><label>${esc(t(lang, 'admin.plan_price'))}</label><input name="price_egp" type="number" min="0" step="0.01" value="${esc(p.price_egp)}"></div>
         </div>
+        <div class="field-row">
+          <div class="field"><label>${esc(t(lang, 'admin.plan_files'))}</label><input name="files_limit" type="number" min="1" value="${esc(p.files_limit)}"></div>
+          <div class="field"><label>${esc(t(lang, 'admin.plan_mb'))}</label><input name="file_mb" type="number" min="1" value="${esc(p.file_mb)}"></div>
+        </div>
+        <label class="switch"><input type="checkbox" name="autorestart" ${p.autorestart ? 'checked' : ''}><span>${esc(t(lang, 'admin.plan_autorestart'))}</span></label>
         <div class="form__actions"><button class="btn btn--primary btn--sm" type="submit">${esc(t(lang, 'common.save'))}</button><span class="hint hint--ok" data-plan-ok hidden>${esc(t(lang, 'common.saved'))}</span></div>
       </form>`
       )
@@ -601,8 +645,80 @@ app.get('/admin', async (req, res, next) => {
       </div>
       <div class="field"><label>${esc(t(lang, 'admin.payment_note_en'))}</label><textarea name="payment_note_en" rows="2">${esc(settings.payment_note_en || '')}</textarea></div>
       <div class="field"><label>${esc(t(lang, 'admin.payment_note_ar'))}</label><textarea name="payment_note_ar" rows="2" dir="rtl">${esc(settings.payment_note_ar || '')}</textarea></div>
+
+      <h3 class="app-h3 form__section">${esc(t(lang, 'admin.settings_free'))}</h3>
+      <div class="field-row">
+        <div class="field"><label>${esc(t(lang, 'admin.free_files'))}</label><input name="free_files" type="number" min="1" value="${esc(settings.free_files || '3')}"></div>
+        <div class="field"><label>${esc(t(lang, 'admin.free_file_mb'))}</label><input name="free_file_mb" type="number" min="1" value="${esc(settings.free_file_mb || '50')}"></div>
+      </div>
+      <div class="field"><label>${esc(t(lang, 'admin.free_referrals'))}</label><input name="free_referrals" type="number" min="0" value="${esc(settings.free_referrals || '3')}"></div>
+
+      <h3 class="app-h3 form__section">${esc(t(lang, 'admin.settings_texts'))}</h3>
+      <p class="hint">${esc(t(lang, 'admin.texts_hint'))}</p>
+      <div class="field"><label>${esc(t(lang, 'admin.hero_title_en'))}</label><textarea name="hero_title_en" rows="3" placeholder="Send a file.&#10;It runs.&#10;You sleep.">${esc(settings.hero_title_en || '')}</textarea></div>
+      <div class="field"><label>${esc(t(lang, 'admin.hero_title_ar'))}</label><textarea name="hero_title_ar" rows="3" dir="rtl">${esc(settings.hero_title_ar || '')}</textarea></div>
+      <div class="field"><label>${esc(t(lang, 'admin.hero_sub_en'))}</label><textarea name="hero_sub_en" rows="2">${esc(settings.hero_sub_en || '')}</textarea></div>
+      <div class="field"><label>${esc(t(lang, 'admin.hero_sub_ar'))}</label><textarea name="hero_sub_ar" rows="2" dir="rtl">${esc(settings.hero_sub_ar || '')}</textarea></div>
+
       <div class="form__actions"><button class="btn btn--primary btn--sm" type="submit">${esc(t(lang, 'common.save'))}</button><span class="hint hint--ok" data-settings-ok hidden>${esc(t(lang, 'common.saved'))}</span></div>
-    </form>`;
+    </form>
+
+    <div class="panel">
+      <div class="panel__head"><h2 class="app-h2">${esc(t(lang, 'admin.keys'))}</h2><a class="link-arrow" href="/api-docs">API docs<svg aria-hidden="true"><use href="#i-arrow"/></svg></a></div>
+      <p class="hint">${esc(t(lang, 'admin.keys_lead'))}</p>
+      <form class="inline-form" data-key-form>
+        <input class="input" name="name" placeholder="${esc(t(lang, 'admin.key_name'))}" maxlength="60" required>
+        <select name="scope" class="input">
+          ${API_SCOPES.map((sc) => `<option value="${esc(sc)}">${esc(t(lang, `scope.${sc}`))}</option>`).join('')}
+        </select>
+        <button class="btn btn--primary btn--sm" type="submit">${esc(t(lang, 'admin.key_create'))}</button>
+      </form>
+      <div class="key-once" data-key-once hidden>
+        <p class="hint hint--ok">${esc(t(lang, 'admin.key_once'))}</p>
+        <code class="mono key-token" data-key-token></code>
+      </div>
+      ${
+        keys.length
+          ? `<table class="tbl tbl--admin"><thead><tr>
+              <th>${esc(t(lang, 'admin.key_name'))}</th><th>${esc(t(lang, 'admin.key_scope'))}</th>
+              <th>${esc(t(lang, 'admin.key_created'))}</th><th>${esc(t(lang, 'admin.key_last_used'))}</th><th></th>
+            </tr></thead><tbody>
+            ${keys
+              .map(
+                (k) => `<tr>
+                  <td><div>${esc(k.name)}</div><div class="muted small mono">${esc(k.prefix)}…</div></td>
+                  <td>${esc(t(lang, `scope.${k.scope}`))}</td>
+                  <td class="muted small">${esc(fmtDate(k.created_at, lang))}</td>
+                  <td class="muted small">${k.last_used_at ? esc(fmtDateTime(k.last_used_at, lang)) : esc(t(lang, 'admin.key_never'))}</td>
+                  <td>${k.revoked_at ? `<span class="badge badge--rejected">${esc(t(lang, 'admin.key_revoked'))}</span>` : `<button class="btn btn--ghost btn--sm" data-revoke-key="${esc(k.id)}">${esc(t(lang, 'admin.key_revoke'))}</button>`}</td>
+                </tr>`
+              )
+              .join('')}
+            </tbody></table>`
+          : `<p class="hint">${esc(t(lang, 'admin.no_keys'))}</p>`
+      }
+    </div>
+
+    <div class="panel panel--flush">
+      <div class="panel__head" style="padding:18px 18px 0"><h2 class="app-h2">${esc(t(lang, 'admin.api_log'))}</h2></div>
+      ${
+        apiLog.length
+          ? `<table class="tbl tbl--admin"><thead><tr><th>${esc(t(lang, 'admin.key_name'))}</th><th>Endpoint</th><th>Status</th><th>ms</th><th></th></tr></thead><tbody>
+            ${apiLog
+              .map(
+                (r) => `<tr>
+                  <td>${esc(r.key_name || '—')}</td>
+                  <td class="mono small">${esc(r.method)} ${esc(r.endpoint)}</td>
+                  <td><span class="badge badge--${r.status < 400 ? 'approved' : 'rejected'}">${esc(r.status)}</span></td>
+                  <td class="mono small">${esc(r.ms)}</td>
+                  <td class="muted small">${esc(fmtDateTime(r.created_at, lang))}</td>
+                </tr>`
+              )
+              .join('')}
+            </tbody></table>`
+          : `<div class="empty"><p>${esc(t(lang, 'admin.no_api_calls'))}</p></div>`
+      }
+    </div>`;
 
     const tabs = ['orders', 'users', 'plans', 'settings']
       .map(
@@ -640,6 +756,31 @@ app.get('/admin', async (req, res, next) => {
       <div class="stat"><span>${esc(t(lang, 'admin.total'))}</span><b>${counts.proof_submitted + counts.awaiting_payment + counts.approved + counts.rejected + counts.cancelled}</b></div>
     </div>
 
+    ${
+      tab === 'orders' && (needsSetup || counts.proof_submitted + counts.awaiting_payment + counts.approved + counts.rejected === 0)
+        ? `<div class="panel setup-panel">
+      <div class="panel__head"><h2 class="app-h2">${esc(t(lang, 'admin.setup_title'))}</h2></div>
+      <p class="hint">${esc(t(lang, 'admin.setup_lead'))}</p>
+      <ol class="setup-list">
+        <li class="${paymentsReady ? 'is-done' : ''}">
+          <span class="setup-n">${paymentsReady ? '✓' : '1'}</span>
+          <p>${esc(t(lang, 'admin.setup_step1'))}</p>
+          <a class="btn btn--ghost btn--sm" href="/admin?tab=settings">${esc(paymentsReady ? t(lang, 'admin.setup_done') : t(lang, 'admin.setup_open'))}</a>
+        </li>
+        <li class="${pricesReady ? 'is-done' : ''}">
+          <span class="setup-n">${pricesReady ? '✓' : '2'}</span>
+          <p>${esc(t(lang, 'admin.setup_step2'))}</p>
+          <a class="btn btn--ghost btn--sm" href="/admin?tab=plans">${esc(pricesReady ? t(lang, 'admin.setup_done') : t(lang, 'admin.setup_open'))}</a>
+        </li>
+        <li>
+          <span class="setup-n">3</span>
+          <p>${esc(t(lang, 'admin.setup_step3'))}</p>
+        </li>
+      </ol>
+    </div>`
+        : ''
+    }
+
     <div class="tabs">${tabs}</div>
 
     ${
@@ -670,7 +811,7 @@ app.get('/admin', async (req, res, next) => {
         ? `<form class="searchbar" method="get" action="/admin">
         <input type="hidden" name="tab" value="users">
         <input class="input" name="q" value="${esc(req.query.q || '')}" placeholder="${esc(t(lang, 'admin.search_users'))}">
-        <button class="btn btn--ghost btn--sm" type="submit">${esc(t(lang, 'admin.search_users').split(' ')[0])}</button>
+        <button class="btn btn--ghost btn--sm" type="submit">${esc(t(lang, 'admin.search'))}</button>
       </form>
       <div class="panel panel--flush">
         ${
@@ -682,7 +823,31 @@ app.get('/admin', async (req, res, next) => {
         : ''
     }
 
-    ${tab === 'plans' ? `<div class="plan-grid">${planCards}</div>` : ''}
+    ${
+      tab === 'plans'
+        ? `<div class="plan-grid">${planCards}</div>
+      <form class="panel" data-plan-form data-plan="__new__">
+        <div class="panel__head"><h2 class="app-h2">${esc(t(lang, 'admin.add_plan'))}</h2></div>
+        <div class="field-row">
+          <div class="field"><label>${esc(t(lang, 'admin.new_plan_id'))}</label><input name="new_id" placeholder="premium_180" pattern="[A-Za-z0-9_]+"></div>
+          <div class="field"><label>${esc(t(lang, 'admin.plan_sort'))}</label><input name="sort_order" type="number" value="9"></div>
+        </div>
+        <div class="field-row">
+          <div class="field"><label>Name (EN)</label><input name="name_en" placeholder="Premium · 180 days"></div>
+          <div class="field"><label>الاسم (AR)</label><input name="name_ar" dir="rtl" placeholder="بريميوم · 180 يوم"></div>
+        </div>
+        <div class="field-row">
+          <div class="field"><label>${esc(t(lang, 'admin.plan_days'))}</label><input name="days" type="number" min="1" value="180"></div>
+          <div class="field"><label>${esc(t(lang, 'admin.plan_price'))}</label><input name="price_egp" type="number" min="0" step="0.01" value="700"></div>
+        </div>
+        <div class="field-row">
+          <div class="field"><label>${esc(t(lang, 'admin.plan_files'))}</label><input name="files_limit" type="number" min="1" value="10"></div>
+          <div class="field"><label>${esc(t(lang, 'admin.plan_mb'))}</label><input name="file_mb" type="number" min="1" value="200"></div>
+        </div>
+        <div class="form__actions"><button class="btn btn--primary btn--sm" type="submit">${esc(t(lang, 'admin.add_plan'))}</button><span class="hint hint--ok" data-plan-ok hidden>${esc(t(lang, 'common.saved'))}</span></div>
+      </form>`
+        : ''
+    }
     ${tab === 'settings' ? settingsForm : ''}
   </div>
 </section>`;
@@ -694,7 +859,7 @@ app.get('/admin', async (req, res, next) => {
         description: t(lang, 'admin.lead'),
         user: req.user,
         active: 'admin',
-        path: '/admin',
+        path: req.originalUrl || '/admin',
         content,
       })
     );
@@ -1007,6 +1172,258 @@ app.post('/api/premium/grant', async (req, res, next) => {
     if (!user) return res.status(404).json({ error: 'user not found' });
     const updated = await db.setPremium(telegramId, days, mode);
     res.json({ ok: true, ...premiumInfo(updated), telegram_id: telegramId });
+  } catch (err) {
+    next(err);
+  }
+});
+
+
+
+/* ---------------- api docs ---------------- */
+
+app.get('/api-docs', (req, res) => {
+  const lang = req.lang;
+  const L = (en, ar) => (lang === 'ar' ? ar : en);
+  const base = `${req.protocol}://${req.get('host')}`;
+
+  const endpoint = (method, path, desc, curl, scope) => `<div class="panel">
+      <div class="panel__head"><h3 class="app-h3 mono">${esc(method)} ${esc(path)}</h3><span class="badge">${esc(scope)}</span></div>
+      <p class="hint">${esc(desc)}</p>
+      <pre>${esc(curl)}</pre>
+    </div>`;
+
+  const content = `<section class="section section--tight">
+  <div class="wrap docs">
+    <div class="eyebrow">DarkOrnix · API</div>
+    <h1 class="app-h1">${esc(L('API', 'واجهة الـAPI'))}</h1>
+    <p class="app-lead">${esc(
+      L(
+        'Read premium status, read an order and grant premium days from your own tools. Create a key in the admin panel under Payment settings; the key is shown once and stored hashed.',
+        'اقرأ حالة بريميوم، واقرأ طلباً، وامنح أيام بريميوم من أدواتك. أنشئ مفتاحاً من لوحة الإدارة داخل إعدادات الدفع؛ يظهر المفتاح مرة واحدة ويُحفظ مشفّراً.'
+      )
+    )}</p>
+
+    <div class="panel">
+      <h2 class="app-h2">${esc(L('Authentication', 'المصادقة'))}</h2>
+      <p class="hint">${esc(
+        L(
+          'Send the key in the Authorization header. Each key has one scope; a call outside that scope returns 403. Revoking a key stops it immediately.',
+          'أرسل المفتاح في ترويسة Authorization. لكل مفتاح صلاحية واحدة، وأي نداء خارجها يعيد 403. إلغاء المفتاح يوقفه فوراً.'
+        )
+      )}</p>
+      <pre>Authorization: Bearer dk_your_key_here</pre>
+      <p class="hint">${esc(L('Limit: 120 calls per minute per key.', 'الحد: 120 نداء في الدقيقة لكل مفتاح.'))}</p>
+    </div>
+
+    <h2 class="app-h2">${esc(L('Endpoints', 'النداءات'))}</h2>
+
+    ${endpoint(
+      'GET',
+      '/api/v1/premium?telegram_id=8182900876',
+      L('Whether that Telegram account has premium, and until when.', 'هل حساب تلجرام هذا لديه بريميوم، وحتى متى.'),
+      `curl -H "Authorization: Bearer dk_..." \\\n  "${base}/api/v1/premium?telegram_id=8182900876"`,
+      'premium:read'
+    )}
+
+    ${endpoint(
+      'GET',
+      '/api/v1/orders/DX-ABC123',
+      L('One order: plan, amount, status, whether a proof is attached.', 'طلب واحد: الباقة والمبلغ والحالة وهل يوجد إثبات.'),
+      `curl -H "Authorization: Bearer dk_..." \\\n  "${base}/api/v1/orders/DX-ABC123"`,
+      'orders:read'
+    )}
+
+    ${endpoint(
+      'POST',
+      '/api/v1/premium/grant',
+      L('Add days to an account, or set it to today plus days.', 'أضف أياماً لحساب، أو اضبطه من اليوم زائد الأيام.'),
+      `curl -X POST -H "Authorization: Bearer dk_..." \\\n  -H "Content-Type: application/json" \\\n  -d '{"telegram_id":8182900876,"days":30,"mode":"extend"}' \\\n  "${base}/api/v1/premium/grant"`,
+      'premium:write'
+    )}
+
+    <h2 class="app-h2">${esc(L('Responses', 'الردود'))}</h2>
+    <div class="panel"><pre>${esc(
+      JSON.stringify(
+        { telegram_id: 8182900876, found: true, premium: true, premium_until: '2027-02-01T00:00:00.000Z', days_left: 30, username: 'ornixworld', first_name: 'William' },
+        null,
+        2
+      )
+    )}</pre></div>
+    <p class="hint">${esc(
+      L(
+        'The bot itself keeps using GET /api/premium with its own token in X-Bot-Token; nothing changes there.',
+        'البوت نفسه يستمر باستخدام GET /api/premium بتوكنه في X-Bot-Token؛ لا تغيير هناك.'
+      )
+    )}</p>
+  </div>
+</section>`;
+
+  res.send(
+    page({
+      lang,
+      title: 'API',
+      description: L('DarkOrnix API reference', 'مرجع واجهة دارك أورنكس'),
+      user: req.user,
+      active: 'admin',
+      path: '/api-docs',
+      content,
+    })
+  );
+});
+
+/* ---------------- API keys: /api/v1 ---------------- */
+
+const apiKeyHits = new Map();
+function apiKeyRateOk(keyId) {
+  const now = Date.now();
+  const rec = apiKeyHits.get(keyId) || { n: 0, reset: now + 60_000 };
+  if (now > rec.reset) {
+    rec.n = 0;
+    rec.reset = now + 60_000;
+  }
+  rec.n += 1;
+  apiKeyHits.set(keyId, rec);
+  return rec.n <= 120;
+}
+
+function apiKeyAuth(scope) {
+  return async (req, res, next) => {
+    const started = Date.now();
+    const raw = apiKeyFromRequest(req);
+    let key = null;
+    let status = 200;
+    const finish = (code, body) => {
+      status = code;
+      res.status(code).json(body);
+    };
+    res.on('finish', () => {
+      db.logApiRequest({
+        keyId: key ? key.id : null,
+        keyName: key ? key.name : null,
+        endpoint: req.path,
+        method: req.method,
+        status: res.statusCode,
+        ms: Date.now() - started,
+        ip: req.ip,
+      }).catch(() => {});
+    });
+
+    if (!raw || !raw.startsWith('dk_')) {
+      return finish(401, { error: 'missing api key', hint: 'send Authorization: Bearer dk_...' });
+    }
+    try {
+      key = await db.findApiKeyByHash(hashApiKey(raw));
+    } catch (err) {
+      return next(err);
+    }
+    if (!key) return finish(401, { error: 'invalid or revoked api key' });
+    if (key.scope !== scope) {
+      return finish(403, { error: 'this key does not have that scope', scope: key.scope });
+    }
+    if (!apiKeyRateOk(key.id)) return finish(429, { error: 'rate limit exceeded, 120 calls per minute' });
+
+    req.apiKey = key;
+    db.touchApiKey(key.id).catch(() => {});
+    next();
+  };
+}
+
+app.get('/api/v1/premium', apiKeyAuth('premium:read'), async (req, res, next) => {
+  try {
+    const id = Number(req.query.telegram_id);
+    if (!Number.isFinite(id) || id <= 0) return res.status(400).json({ error: 'telegram_id required' });
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(await premiumPayload(id));
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.get('/api/v1/orders/:id', apiKeyAuth('orders:read'), async (req, res, next) => {
+  try {
+    const order = await db.getOrder(String(req.params.id));
+    if (!order) return res.status(404).json({ error: 'not found' });
+    const proof = await db.getProof(order.id);
+    res.json({
+      id: order.id,
+      telegram_id: Number(order.telegram_id),
+      plan_id: order.plan_id,
+      plan_name: order.plan_name,
+      days: order.days,
+      amount_egp: Number(order.amount_egp),
+      method: order.method,
+      status: order.status,
+      has_proof: Boolean(proof),
+      created_at: order.created_at,
+      decided_at: order.decided_at,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/api/v1/premium/grant', apiKeyAuth('premium:write'), async (req, res, next) => {
+  try {
+    const telegramId = Number((req.body || {}).telegram_id);
+    const days = Number((req.body || {}).days);
+    const mode = (req.body || {}).mode === 'set' ? 'set' : 'extend';
+    if (!Number.isFinite(telegramId) || telegramId <= 0) return res.status(400).json({ error: 'telegram_id required' });
+    if (!Number.isFinite(days) || days < 1 || days > 3650) return res.status(400).json({ error: 'days must be 1..3650' });
+    const user = await db.getUserByTelegramId(telegramId);
+    if (!user) return res.status(404).json({ error: 'user not found' });
+    const updated = await db.setPremium(telegramId, days, mode);
+    res.json({ ok: true, telegram_id: telegramId, ...premiumInfo(updated) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/api/admin/keys', requireAdmin, async (req, res, next) => {
+  try {
+    const name = String((req.body || {}).name || '').trim();
+    const scope = String((req.body || {}).scope || '');
+    if (!name || name.length > 60) return res.status(400).json({ error: 'name required (max 60 chars)' });
+    if (!API_SCOPES.includes(scope)) return res.status(400).json({ error: 'unknown scope' });
+    const raw = newApiKeyToken();
+    const key = await db.createApiKeyRow({
+      id: `key_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`,
+      name,
+      scope,
+      prefix: raw.slice(0, 10),
+      hash: hashApiKey(raw),
+      createdBy: req.user.telegram_id,
+    });
+    res.status(201).json({ ok: true, key: { id: key.id, name: key.name, scope: key.scope }, token: raw });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.get('/api/admin/keys', requireAdmin, async (req, res, next) => {
+  try {
+    const keys = await db.listApiKeys();
+    res.json({
+      count: keys.length,
+      keys: keys.map((k) => ({
+        id: k.id,
+        name: k.name,
+        scope: k.scope,
+        prefix: k.prefix,
+        created_at: k.created_at,
+        last_used_at: k.last_used_at,
+        revoked_at: k.revoked_at,
+      })),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/api/admin/keys/:id/revoke', requireAdmin, async (req, res, next) => {
+  try {
+    const key = await db.revokeApiKey(String(req.params.id));
+    if (!key) return res.status(404).json({ error: 'not found' });
+    res.json({ ok: true, id: key.id, revoked_at: key.revoked_at });
   } catch (err) {
     next(err);
   }

@@ -286,3 +286,28 @@ html[lang="ar"] .back-link svg { transform: none; }
   background: var(--panel);
   padding: 24px;
 }
+
+/* first-run checklist */
+.setup-panel { border-color: rgba(127, 176, 255, 0.28); background: linear-gradient(180deg, rgba(127, 176, 255, 0.06), rgba(255, 255, 255, 0.008)); }
+.setup-list { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 12px; }
+.setup-list li { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: rgba(0, 0, 0, 0.18); }
+.setup-list li p { margin: 0; flex: 1; font-size: 13.5px; color: var(--muted); }
+.setup-n {
+  width: 24px; height: 24px; flex: 0 0 24px;
+  display: grid; place-items: center;
+  border-radius: 50%;
+  border: 1px solid var(--line-strong);
+  font-family: var(--mono); font-size: 12px; color: var(--muted);
+}
+.setup-list li.is-done { border-color: rgba(46, 204, 113, 0.3); }
+.setup-list li.is-done .setup-n { border-color: rgba(46, 204, 113, 0.45); color: var(--free); }
+
+/* settings + api keys */
+.form__section { margin: 22px 0 10px; padding-block-start: 18px; border-block-start: 1px solid var(--line); }
+.key-once { margin-block: 14px; padding: 12px 14px; border: 1px solid rgba(46, 204, 113, 0.35); border-radius: 10px; background: rgba(46, 204, 113, 0.06); }
+.key-token { display: block; margin-block-start: 8px; word-break: break-all; font-size: 13px; color: var(--text); }
+.inline-form select.input { min-width: 190px; }
+.docs pre { background: var(--bg-elev); border: 1px solid var(--line); border-radius: 10px; padding: 14px; overflow-x: auto; font-family: var(--mono); font-size: 12.5px; color: var(--text); }
+.docs h3 { margin-block: 26px 10px; font-size: 1rem; }
+.docs code { font-family: var(--mono); font-size: 0.92em; }
+.docs pre { direction: ltr; text-align: left; unicode-bidi: embed; }

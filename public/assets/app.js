@@ -214,17 +214,31 @@ window.onTelegramAuth = async function onTelegramAuth(user) {
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       const ok = $('[data-plan-ok]', form);
+      const isNew = form.dataset.plan === '__new__';
+      const planId = isNew ? (form.new_id.value || '').trim() : form.dataset.plan;
+      if (!planId) {
+        alert('Plan ID is required');
+        return;
+      }
       try {
-        await api(`/api/admin/plans/${form.dataset.plan}`, {
+        await api(`/api/admin/plans/${encodeURIComponent(planId)}`, {
           method: 'POST',
           body: {
-            name_en: form.name_en.value,
-            name_ar: form.name_ar.value,
+            name_en: form.name_en.value || planId,
+            name_ar: form.name_ar.value || form.name_en.value || planId,
             days: Number(form.days.value),
             price_egp: Number(form.price_egp.value),
-            active: form.active.checked,
+            files_limit: Number(form.files_limit.value),
+            file_mb: Number(form.file_mb.value),
+            autorestart: form.autorestart ? form.autorestart.checked : true,
+            sort_order: form.sort_order ? Number(form.sort_order.value) : 0,
+            active: form.active ? form.active.checked : true,
           },
         });
+        if (isNew) {
+          location.reload();
+          return;
+        }
         if (ok) {
           ok.hidden = false;
           setTimeout(() => (ok.hidden = true), 2000);
@@ -234,6 +248,40 @@ window.onTelegramAuth = async function onTelegramAuth(user) {
       }
     });
   });
+
+  const keyForm = $('[data-key-form]');
+  if (keyForm) {
+    keyForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const data = await api('/api/admin/keys', {
+          method: 'POST',
+          body: { name: keyForm.name.value, scope: keyForm.scope.value },
+        });
+        const box = $('[data-key-once]');
+        const token = $('[data-key-token]');
+        if (box && token) {
+          token.textContent = data.token;
+          box.hidden = false;
+        }
+        keyForm.reset();
+      } catch (err) {
+        alert(err.message);
+      }
+    });
+  }
+
+  $$('[data-revoke-key]').forEach((btn) =>
+    btn.addEventListener('click', async () => {
+      if (!confirm('Revoke this key? Calls with it will fail immediately.')) return;
+      try {
+        await api(`/api/admin/keys/${btn.dataset.revokeKey}/revoke`, { method: 'POST' });
+        location.reload();
+      } catch (err) {
+        alert(err.message);
+      }
+    })
+  );
 
   const settingsForm = $('[data-settings-form]');
   if (settingsForm) {
