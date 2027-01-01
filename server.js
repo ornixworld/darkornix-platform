@@ -883,8 +883,8 @@ app.get('/admin', async (req, res, next) => {
     <div class="panel">
       <div class="panel__head"><h2 class="app-h2">${lang === 'ar' ? 'أكواد تفعيل راصد' : 'Rasid license codes'}</h2></div>
       <p class="hint">${lang === 'ar'
-        ? 'كل كود يعمل على جهاز واحد فقط. الموافقة على طلب تنشئ الكود وترسله للعميل على تليجرام تلقائياً. الإلغاء يوقف التطبيق عند أول فحص.'
-        : 'Each code binds to one device. Approving a request creates the code and sends it to the buyer on Telegram. Revoking stops the app at its next check.'}</p>
+        ? 'كل كود يعمل على جهاز واحد فقط. أنشئ الكود من هنا أو من البوت بأمر /code وأرسله للعميل بنفسك. الإلغاء يوقف التطبيق عند أول فحص.'
+        : 'Each code binds to one device. Create it here or from the bot with /code, then send it to the buyer yourself. Revoking stops the app at its next check.'}</p>
       <form class="form" data-lic-form>
         <div class="field-row">
           <div class="field"><label>${lang === 'ar' ? 'رقم تليجرام للعميل (اختياري)' : 'Customer Telegram ID (optional)'}</label><input name="telegram_id" inputmode="numeric" placeholder="123456789"></div>
@@ -927,7 +927,7 @@ app.get('/admin', async (req, res, next) => {
             })
             .join('')}
           </tbody></table>`
-        : `<p class="hint">${lang === 'ar' ? 'لا توجد أكواد بعد. أنشئ واحداً من النموذج أعلاه أو من طلب يصل من البوت.' : 'No codes yet. Generate one above, or approve a request that arrives from the bot.'}</p>`}
+        : `<p class="hint">${lang === 'ar' ? 'لا توجد أكواد بعد. أنشئ واحداً من النموذج أعلاه أو من البوت بأمر /code.' : 'No codes yet. Generate one above, or send /code to the bot.'}</p>`}
     </div>` : ''}
     ${tab === 'settings' ? settingsForm : ''}
   </div>
