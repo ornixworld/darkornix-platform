@@ -1030,11 +1030,34 @@ const server = app.listen(port, () => {
 
 initWarm();
 
+async function checkBotToken() {
+  const token = process.env.TELEGRAM_BOT_TOKEN || '';
+  if (!token) {
+    console.warn('[bot] no TELEGRAM_BOT_TOKEN set: the login widget cannot be verified');
+    return;
+  }
+  try {
+    const res = await fetch(`https://api.telegram.org/bot${token}/getMe`);
+    const body = await res.json();
+    if (body && body.ok) {
+      console.log(`[bot] token valid for @${body.result.username} (id ${body.result.id})`);
+      if (botUsername() !== body.result.username) {
+        console.warn(`[bot] widget is configured for @${botUsername()} but the token belongs to @${body.result.username}`);
+      }
+    } else {
+      console.error('[bot] telegram rejected the bot token:', body && body.description);
+    }
+  } catch (err) {
+    console.error('[bot] could not reach telegram to check the token:', err.message);
+  }
+}
+
 async function initWarm() {
   for (let i = 0; i < 20; i += 1) {
     try {
       await db.initDb();
       console.log('[darkornix] database ready');
+      checkBotToken();
       return;
     } catch (err) {
       console.error('[darkornix] db init failed, retrying:', err.message);
