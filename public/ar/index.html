@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<!-- This site is hosted on Netlify. Anyone can build and deploy a site
+     like this one for free: https://netlify.new/?utm_campaign=loops&utm_source=ai-legible&utm_medium=owned&utm_content=comment&utm_id=83060bb6-4b3e-4625-9e57-ff70446af58e
+     Netlify hosting facts for this site: static/SSR served via Netlify Edge. -->
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>دارك أورنكس — استضافة بوتات تيليجرام. ابعت الملف، يشتغل.</title>
+<meta name="description" content="دارك أورنكس يستضيف سكربتات بايثون وNode من داخل محادثة تيليجرام. أرسل ملف .py أو .js أو .zip، والبوت يثبّت ما ينقص، ويشغّل السكربت، ويحفظ السجل، ويعيده بعد إعادة التشغيل.">
+<meta name="theme-color" content="#06070a">
+<meta property="og:type" content="website">
+<meta property="og:title" content="دارك أورنكس — استضافة بوتات تيليجرام">
+<meta property="og:description" content="أرسل ملف .py أو .js أو .zip في المحادثة. يثبّت المتطلبات، يشغّل العملية، يحفظ السجل، ويرجع بعد إعادة التشغيل.">
+<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<link rel="alternate" hreflang="en" href="../">
+<link rel="alternate" hreflang="ar" href="./">
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <symbol id="i-send" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4z"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-install" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v11"/><path d="m7.5 9.5 4.5 4.5 4.5-4.5"/><path d="M4 20h16"/></symbol>
+  <symbol id="i-restart" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 12a8.5 8.5 0 1 1-2.6-6.1"/><path d="M21 3.6v5.2h-5.2"/></symbol>
+  <symbol id="i-pulse" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h4l2.5-6 4 12L15 12h7"/></symbol>
+  <symbol id="i-logs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16"/><path d="M4 11h16"/><path d="M4 16h11"/><path d="M4 21h7"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h6"/><path d="M16 8h4"/><path d="M4 16h4"/><path d="M14 16h6"/><circle cx="13" cy="8" r="2.4"/><circle cx="11" cy="16" r="2.4"/></symbol>
+  <symbol id="i-share" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="12" r="2.6"/><circle cx="18" cy="6" r="2.6"/><circle cx="18" cy="18" r="2.6"/><path d="m8.4 10.8 7.2-3.6"/><path d="m8.4 13.2 7.2 3.6"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 20 6v5.6c0 4.5-3.4 8-8 9.4-4.6-1.4-8-4.9-8-9.4V6z"/><path d="m9 12 2.2 2.2L15.4 10"/></symbol>
+  <symbol id="i-zip" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h4.5L10.5 9H20v10H4z"/><path d="M9 12.5v1.2"/><path d="M9 15.2v1.2"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17"/><path d="M12 3.5c2.4 2.4 3.6 5.4 3.6 8.5S14.4 18.1 12 20.5C9.6 18.1 8.4 15.1 8.4 12S9.6 5.9 12 3.5z"/></symbol>
+  <symbol id="i-ext" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6"/><path d="M20 4 11 13"/><path d="M18 14.5V19a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h4.5"/></symbol>
+</svg>
+
+<header class="site-header">
+  <div class="wrap">
+    <a class="brand" href="./">
+      <span class="brand__mark" aria-hidden="true">D</span>
+      دارك أورنكس
+      <small>استضافة</small>
+    </a>
+    <nav class="nav" aria-label="أقسام الصفحة">
+      <a href="#how">كيف يعمل</a>
+      <a href="#tiers">الباقات</a>
+      <a href="/plans">الأسعار</a>
+      <a href="#features">المزايا</a>
+      <a href="#commands">الأوامر</a>
+      <a href="#faq">الأسئلة</a>
+    </nav>
+    <div class="header-end">
+      <a class="lang" href="/account"><span>دخول</span></a>
+      <a class="lang" href="../" hreflang="en" lang="en" aria-label="Read in English">
+        <svg aria-hidden="true"><use href="#i-globe"/></svg>
+        <span>English</span>
+      </a>
+      <a class="btn btn--primary" href="https://t.me/D3RkDa7a_Bot" rel="noopener">
+        <svg aria-hidden="true"><use href="#i-send"/></svg>
+        <span>افتح<span class="long"> البوت</span></span>
+      </a>
+    </div>
+  </div>
+</header>
+
+<main>
+
+  <!-- ── البطل ─────────────────────────────────────────────── -->
+  <section class="hero">
+    <div class="wrap hero__grid">
+      <div>
+        <div class="eyebrow">استضافة بوتات تيليجرام · الإصدار 3.1</div>
+        <h1>ابعت الملف.<br>يشتغل.<br><span class="line-3">وانت نايم.</span></h1>
+        <p class="hero__sub">
+          دارك أورنكس يستضيف سكربتات بايثون وNode من داخل محادثة تيليجرام. أرسل ملف
+          <b>.py</b> أو <b>.js</b> أو <b>.zip</b>، والبوت يثبّت ما ينقص، ويشغّل العملية، ويحفظ السجل،
+          ويعيدها بعد إعادة تشغيل السيرفر.
+        </p>
+        <div class="hero__actions">
+          <a class="btn btn--primary" href="https://t.me/D3RkDa7a_Bot" rel="noopener">
+            <svg aria-hidden="true"><use href="#i-send"/></svg>
+            افتح @D3RkDa7a_Bot
+          </a>
+          <a class="btn btn--ghost" href="#tiers">
+            شوف الباقات
+            <svg class="arrow" aria-hidden="true"><use href="#i-arrow"/></svg>
+          </a>
+        </div>
+        <div class="hero__facts">
+          <span><i></i>بايثون · Node · ZIP</span>
+          <span><i></i>كل ملف يُراجع قبل التشغيل</span>
+          <span><i></i>الباقة المجانية بدون بطاقة</span>
+        </div>
+      </div>
+
+      <div class="term" role="img" aria-label="مثال على التشغيل: يُرسل الملف، يُعتمد، يُثبّت المتطلب، ثم يبدأ السكربت.">
+        <div class="term__bar">
+          <span class="term__dots" aria-hidden="true"><i></i><i></i><i></i></span>
+          <span class="term__url">t.me/D3RkDa7a_Bot</span>
+        </div>
+        <div class="term__body" dir="ltr">
+<span class="ln"><span class="t">you</span>   <span class="key">bot.py</span> <span class="mu">· document · python</span></span>
+<span class="ln">      <span class="warn">… upload pending approval</span></span>
+<span class="ln">      <span class="ok">✓ approved</span></span>
+<span class="ln">      <span class="warn">→ installing</span> <span class="mu">telebot</span></span>
+<span class="ln">      <span class="ok">✓ python script bot.py started</span></span>
+<span class="ln">      <span class="mu">pid 4821 · status</span> <span class="ok">● running</span></span>
+<span class="ln">      <span class="mu">log bot.log · auto-restart on</span></span>
+<span class="ln"><span class="t">you</span>   <span class="mu">/recover</span></span>
+<span class="ln">      <span class="ok">✓ recovered 1 script</span></span>
+        </div>
+        <div class="term__cap">مثال على ما تراه في المحادثة. رسائل البوت بالإنجليزية.</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── كيف يعمل ──────────────────────────────────────────── -->
+  <section class="section" id="how">
+    <div class="wrap">
+      <div class="sec-head">
+        <div>
+          <div class="eyebrow">01 — كيف يعمل</div>
+          <h2>أربع خطوات، محادثة واحدة</h2>
+        </div>
+        <p>لا شيء تثبّته، ولا سيرفر تستأجره، ولا SSH. البوت هو لوحة التحكم.</p>
+      </div>
+
+      <div class="steps">
+        <div class="step">
+          <div class="step__n">01</div>
+          <h3>أرسل الملف</h3>
+          <p>أرفق ملف .py أو .js أو .zip. ملف الـZIP يُفكّ، والبوت يختار نقطة البداية بنفسه:
+            <code>main.py</code> أو <code>bot.py</code> أو <code>app.py</code> أو <code>index.js</code>.</p>
+        </div>
+        <div class="step">
+          <div class="step__n">02</div>
+          <h3>إنسان يعتمده</h3>
+          <p>كل ملف يُرسل إلى المشرفين قبل التشغيل. لا شيء يصل إلى السيرفر بدون مراجعة،
+            وتصلك رسالة لحظة الاعتماد.</p>
+        </div>
+        <div class="step">
+          <div class="step__n">03</div>
+          <h3>المتطلبات تُثبّت نفسها</h3>
+          <p>لو توقف السكربت بسبب مكتبة ناقصة، يقرأ البوت الخطأ، ويثبّت الحزمة عبر pip أو npm،
+            ثم يبدأه من جديد.</p>
+        </div>
+        <div class="step">
+          <div class="step__n">04</div>
+          <h3>يعمل، ويرجع</h3>
+          <p>تحصل على رقم العملية والحالة والسجل داخل المحادثة. وبعد إعادة تشغيل السيرفر،
+            تعيد ميزة التشغيل التلقائي سكربتاتك: دائمًا في بريميوم، وتُفتح في المجانية بثلاث إحالات.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── الباقات ───────────────────────────────────────────── -->
+  <section class="section" id="tiers">
+    <div class="wrap">
+      <div class="sec-head">
+        <div>
+          <div class="eyebrow">02 — الباقات</div>
+          <h2>ثلاث باقات، بحدود حقيقية</h2>
+        </div>
+        <p>الجميع يبدأ مجانًا. الحدود أدناه هي التي يفرضها البوت فعلًا، وليست أرقامًا دعائية.</p>
+      </div>
+
+      <div class="tiers">
+        <article class="tier tier--free">
+          <div class="tier__name"><i aria-hidden="true"></i>مجاني</div>
+          <p class="tier__lead">يكفي لبوت أو اثنين صغيرين وأنت تجرب.</p>
+          <ul>
+            <li><svg aria-hidden="true"><use href="#i-check"/></svg><span><b>3</b> ملفات مستضافة</span></li>
+            <li><svg aria-hidden="true"><use href="#i-check"/></svg><span><b>50 ميجا</b> لكل ملف</span></li>
+            <li><svg aria-hidden="true"><use href="#i-check"/></svg><span>التشغيل التلقائي يُفتح بـ<b>3</b> إحالات</span></li>
+            <li><svg aria-hidden="true"><use href="#i-check"/></svg><span>السجلات والحالة والتحكم في الملفات</span></li>
+          </ul>
+          <a class="btn btn--ghost" href="https://t.me/D3RkDa7a_Bot" rel="noopener">ابدأ مجانًا</a>
+          <p class="tier__note">التشغيل التلقائي متوقف حتى ينضم ثلاثة أصدقاء عبر رابط الإحالة الخاص بك.</p>
+        </article>
+
+        <article class="tier tier--premium">
+          <div class="tier__name"><i aria-hidden="true"></i>بريميوم</div>
+          <p class="tier__lead">لسكربت يجب أن يظل يعمل وأنت غير موجود.</p>
+          <ul>
+            <li><svg aria-hidden="true"><use href="#i-check"/></svg><span><b>10</b> ملفات مستضافة</span></li>
+            <li><svg aria-hidden="true"><use href="#i-check"/></svg><span><b>200 ميجا</b> لكل ملف</span></li>
+            <li><svg aria-hidden="true"><use href="#i-check"/></svg><span>التشغيل التلقائي دائمًا مفعّل</span></li>
+            <li><svg aria-hidden="true"><use href="#i-check"/></svg><span>كل ما في الباقة المجانية</span></li>
+          </ul>
+          <a class="btn btn--primary" href="/plans">اطلب بريميوم</a>
+          <p class="tier__note">ادفع بفودافون كاش أو إنستاباي. يوافق المالك بنفسه وتبدأ أيامك في اللحظة نفسها.</p>
+        </article>
+
+        <article class="tier tier--owner">
+          <div class="tier__name"><i aria-hidden="true"></i>المالك</div>
+          <p class="tier__lead">الحساب الذي يدير السيرفر. ليست باقة تُشترى.</p>
+          <ul>
+            <li><svg aria-hidden="true"><use href="#i-check"/></svg><span>ملفات <b>بلا حد</b></span></li>
+            <li><svg aria-hidden="true"><use href="#i-check"/></svg><span>بلا حد لحجم الملف</span></li>
+            <li><svg aria-hidden="true"><use href="#i-check"/></svg><span>أوامر الإدارة: الاستعادة، إعادة تشغيل الكل، إعادة تشغيل البوت</span></li>
+            <li><svg aria-hidden="true"><use href="#i-check"/></svg><span>قائمة مراجعة الملفات المرفوعة</span></li>
+          </ul>
+          <a class="btn btn--ghost" href="https://t.me/DarkOrnix" rel="noopener">
+            تواصل مع المالك
+            <svg class="arrow" aria-hidden="true"><use href="#i-arrow"/></svg>
+          </a>
+          <p class="tier__note">المشرفون لديهم نفس صلاحيات حساب المالك.</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── المزايا ───────────────────────────────────────────── -->
+  <section class="section" id="features">
+    <div class="wrap">
+      <div class="sec-head">
+        <div>
+          <div class="eyebrow">03 — ما بالداخل</div>
+          <h2>الأجزاء المملة، متكفَّل بها</h2>
+        </div>
+        <p>العمل حول السكربت هو ما يكسره عادةً. هذا ما يرفعه البوت عنك.</p>
+      </div>
+
+      <div class="feats">
+        <div class="feat">
+          <div class="feat__ic"><svg aria-hidden="true"><use href="#i-install"/></svg></div>
+          <div>
+            <h3>تثبيت المتطلبات، للغتين</h3>
+            <p>حزم بايثون تُثبَّت بـ<code>pip</code>، وحزم Node بـ<code>npm</code>، مباشرةً من الخطأ
+              الذي يطلقه السكربت. ثم يعيد المحاولة.</p>
+          </div>
+        </div>
+        <div class="feat">
+          <div class="feat__ic"><svg aria-hidden="true"><use href="#i-restart"/></svg></div>
+          <div>
+            <h3>استعادة بعد إعادة التشغيل</h3>
+            <p>كل سكربت يعمل يُكتب في سجل استعادة. وعندما يعود السيرفر، يقرأ البوت السجل ويبدأ
+              سكربتاتك من جديد. و<code>/recover</code> يفعل الشيء نفسه عند الطلب. وهي دائمة في بريميوم، وتُفتح في المجانية بثلاث إحالات.</p>
+          </div>
+        </div>
+        <div class="feat">
+          <div class="feat__ic"><svg aria-hidden="true"><use href="#i-pulse"/></svg></div>
+          <div>
+            <h3>الحالة ورقم العملية لكل ملف</h3>
+            <p>كل ملف يُظهر: يعمل أم متوقف، ورقم العملية. وهناك فحص سرعة يعرض
+              زمن استجابة البوت أيضًا.</p>
+          </div>
+        </div>
+        <div class="feat">
+          <div class="feat__ic"><svg aria-hidden="true"><use href="#i-logs"/></svg></div>
+          <div>
+            <h3>السجل، داخل المحادثة</h3>
+            <p>المخرجات والأخطاء تُحفظ في ملف سجل لكل سكربت. افتح آخره من أزرار الملف،
+              واقرأ الخطأ حيث أنت.</p>
+          </div>
+        </div>
+        <div class="feat">
+          <div class="feat__ic"><svg aria-hidden="true"><use href="#i-sliders"/></svg></div>
+          <div>
+            <h3>تشغيل، إيقاف، إعادة، حذف</h3>
+            <p>أربعة أزرار على كل ملف. الإعادة تُغلق شجرة العمليات بالكامل أولًا، فلا ينتهي بك
+              الأمر بنسختين من السكربت تتصارعان.</p>
+          </div>
+        </div>
+        <div class="feat">
+          <div class="feat__ic"><svg aria-hidden="true"><use href="#i-share"/></svg></div>
+          <div>
+            <h3>إحالات تُدفع بالمزايا</h3>
+            <p><code>/refer</code> يمنحك رابطًا وكود QR. وثلاثة أشخاص ينضمون عبره يفتحون
+              التشغيل التلقائي في الباقة المجانية. و<code>/leaderboard</code> يعرض ترتيبك.</p>
+          </div>
+        </div>
+        <div class="feat">
+          <div class="feat__ic"><svg aria-hidden="true"><use href="#i-shield"/></svg></div>
+          <div>
+            <h3>مراجعة قبل التشغيل</h3>
+            <p>الملفات تنتظر المشرف. ترى رقم الطلب وتصلك رسالة عند الاعتماد،
+              فلا يجد ملف معطوب أو خبيث طريقه إلى التشغيل.</p>
+          </div>
+        </div>
+        <div class="feat">
+          <div class="feat__ic"><svg aria-hidden="true"><use href="#i-zip"/></svg></div>
+          <div>
+            <h3>مشاريع ZIP بمجلداتها</h3>
+            <p>أرسل المشروع كاملًا. المجلدات الفرعية وملفات البيانات وrequirements تأتي معه،
+              ويشغّل البوت نقطة البداية من المجلد الذي بدأ فيه.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── الأوامر ───────────────────────────────────────────── -->
+  <section class="section section--tight" id="commands">
+    <div class="wrap">
+      <div class="sec-head">
+        <div>
+          <div class="eyebrow">04 — الأوامر</div>
+          <h2>خمسة لك، وثلاثة للمضيف</h2>
+        </div>
+        <p>كل ما عدا ذلك أزرار. هذه هي الأوامر المكتوبة، كما يعرضها البوت في <code>/help</code>.</p>
+      </div>
+
+      <div class="cmds">
+        <div class="cmdbox">
+          <div class="cmdbox__h"><span>للجميع</span><em>5 أوامر</em></div>
+          <dl>
+            <div class="row"><code>/start</code><span>باقتك وعدد ملفاتك وإحالاتك وترتيبك</span></div>
+            <div class="row"><code>/help</code><span>قائمة الأوامر الكاملة وطريقة رفع الملفات</span></div>
+            <div class="row"><code>/refer</code><span>رابط الإحالة، وكود QR، وحالة التشغيل التلقائي</span></div>
+            <div class="row"><code>/leaderboard</code><span>أكثر المُحيلين وترتيبك بينهم</span></div>
+            <div class="row"><code>/stats</code><span>كم سكربتًا يعمل الآن</span></div>
+          </dl>
+        </div>
+        <div class="cmdbox">
+          <div class="cmdbox__h"><span>المالك والمشرفون</span><em>3 أوامر</em></div>
+          <dl>
+            <div class="row"><code>/recover</code><span>إعادة تشغيل كل سكربت يجب أن يعمل</span></div>
+            <div class="row"><code>/restartall</code><span>إيقاف وتشغيل كل السكربتات المستضافة</span></div>
+            <div class="row"><code>/restartbot</code><span>إعادة تشغيل بوت الاستضافة، مع إخبار المستخدمين أولًا</span></div>
+          </dl>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── الأسئلة ───────────────────────────────────────────── -->
+  <section class="section" id="faq">
+    <div class="wrap">
+      <div class="sec-head">
+        <div>
+          <div class="eyebrow">05 — الأسئلة</div>
+          <h2>أول ما يُسأل عنه</h2>
+        </div>
+      </div>
+
+      <div class="faq">
+        <details>
+          <summary>ما أنواع الملفات المقبولة؟</summary>
+          <div class="a"><code>.py</code> و<code>.js</code> و<code>.zip</code>. وأي امتداد آخر يُرفض
+            قبل تخزينه. داخل الـZIP يبحث البوت أولًا عن <code>main.py</code> أو <code>bot.py</code>
+            أو <code>app.py</code>، ثم عن <code>index.js</code> أو <code>main.js</code> أو
+            <code>bot.js</code>، وإلا يشغّل أول سكربت يجده.</div>
+        </details>
+        <details>
+          <summary>ماذا يحدث لو توقف السكربت؟</summary>
+          <div class="a">تتحول حالته إلى متوقف، ويبقى الخطأ في السجل الذي تفتحه من أزرار الملف.
+            وتستطيع إعادة تشغيله من المكان نفسه. أما التشغيل التلقائي فيغطي سقوط السيرفر نفسه:
+            تُعاد السكربتات من سجل الاستعادة. وفي الباقة المجانية يكون مغلقًا حتى تصل إلى ثلاث إحالات.</div>
+        </details>
+        <details>
+          <summary>ما هي الحدود؟</summary>
+          <div class="a">المجانية: 3 ملفات، حتى 50 ميجا للملف. بريميوم: 10 ملفات، حتى 200 ميجا للملف.
+            المالك: بلا حد للملفات ولا للحجم. والحد يُفحص لحظة إرسال الملف.</div>
+        </details>
+        <details>
+          <summary>كيف أحصل على التشغيل التلقائي بدون دفع؟</summary>
+          <div class="a">افتح <code>/refer</code> وشارك رابطك أو كود QR. عندما ينضم ثلاثة أشخاص إلى البوت
+            عبره، يُفتح التشغيل التلقائي في حسابك المجاني. و<code>/leaderboard</code> يعرض عددك أولًا بأول.</div>
+        </details>
+        <details>
+          <summary>هل يعمل ملفي لحظة إرساله؟</summary>
+          <div class="a">لا. كل ملف يدخل قائمة انتظار المشرف للاعتماد. تصلك رسالة برقم الطلب فورًا،
+            ورسالة أخرى عند الاعتماد وبدء التشغيل.</div>
+        </details>
+        <details>
+          <summary>كيف أحصل على بريميوم؟</summary>
+          <div class="a">اطلبها من المالك داخل البوت. تُفعَّل على حسابك من لوحة الإدارة بتاريخ انتهاء،
+            ويظهر بعدها في <code>/start</code> باقتك وعدد الأيام المتبقية. لا توجد صفحة دفع على هذا الموقع.</div>
+        </details>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── شريط الختام ───────────────────────────────────────── -->
+  <section class="band">
+    <div class="wrap">
+      <h2>سكربتك على بعد رسالة واحدة</h2>
+      <p>افتح البوت، أرسل الملف، واتركه يعمل. المحادثة هي لوحة التحكم.</p>
+      <div class="hero__actions">
+        <a class="btn btn--primary" href="https://t.me/D3RkDa7a_Bot" rel="noopener">
+          <svg aria-hidden="true"><use href="#i-send"/></svg>
+          افتح @D3RkDa7a_Bot
+        </a>
+        <a class="btn btn--ghost" href="https://t.me/DarkOrnix" rel="noopener">
+          التحديثات والمجموعة
+          <svg aria-hidden="true"><use href="#i-ext"/></svg>
+        </a>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <div class="foot">
+      <div class="foot__brand">
+        <a class="brand" href="./">
+          <span class="brand__mark" aria-hidden="true">D</span>
+          دارك أورنكس
+          <small>استضافة</small>
+        </a>
+        <p>استضافة بوتات تيليجرام لسكربتات بايثون وNode. أرسل الملف، احتفظ بالسجل، واتركه يعمل.</p>
+      </div>
+      <div>
+        <h4>البوت</h4>
+        <ul>
+          <li><a href="https://t.me/D3RkDa7a_Bot" rel="noopener">@D3RkDa7a_Bot<svg aria-hidden="true"><use href="#i-ext"/></svg></a></li>
+          <li><a href="#how">كيف يعمل</a></li>
+          <li><a href="#tiers">الباقات والحدود</a></li>
+          <li><a href="/plans">الأسعار</a></li>
+          <li><a href="/account">الدخول · حسابي</a></li>
+        </ul>
+      </div>
+      <div>
+        <h4>الدعم</h4>
+        <ul>
+          <li><a href="https://t.me/DarkOrnix" rel="noopener">التحديثات والمجموعة<svg aria-hidden="true"><use href="#i-ext"/></svg></a></li>
+          <li><a href="https://t.me/DarkOrnix" rel="noopener">تواصل: @DarkOrnix<svg aria-hidden="true"><use href="#i-ext"/></svg></a></li>
+          <li><a href="#faq">الأسئلة الشائعة</a></li>
+        </ul>
+      </div>
+      <div>
+        <h4>اللغة</h4>
+        <ul>
+          <li><a href="../" hreflang="en" lang="en">English</a></li>
+          <li><a href="./" hreflang="ar" aria-current="page">العربية</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="foot__bottom">
+      <span>دارك أورنكس · بوت الاستضافة · الإصدار 3.1 · يعمل على تيليجرام</span>
+      <span class="mono">@D3RkDa7a_Bot</span>
+    </div>
+  </div>
+</footer>
+
+
+</body>
+</html>

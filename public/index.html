@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DarkOrnix — Telegram bot hosting. Send a file, it runs.</title>
+<meta name="description" content="DarkOrnix hosts your Python and Node scripts from a Telegram chat. Send a .py, .js or .zip file and the bot installs what it needs, runs it, keeps the log and brings it back after a restart.">
+<meta name="theme-color" content="#06070a">
+<meta property="og:type" content="website">
+<meta property="og:title" content="DarkOrnix — Telegram bot hosting">
+<meta property="og:description" content="Send a .py, .js or .zip file in the chat. It installs the dependencies, starts the process, keeps the log, and comes back after a restart.">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="alternate" hreflang="en" href="./">
+<link rel="alternate" hreflang="ar" href="ar/">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <symbol id="i-send" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4z"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-install" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v11"/><path d="m7.5 9.5 4.5 4.5 4.5-4.5"/><path d="M4 20h16"/></symbol>
+  <symbol id="i-restart" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 12a8.5 8.5 0 1 1-2.6-6.1"/><path d="M21 3.6v5.2h-5.2"/></symbol>
+  <symbol id="i-pulse" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h4l2.5-6 4 12L15 12h7"/></symbol>
+  <symbol id="i-logs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16"/><path d="M4 11h16"/><path d="M4 16h11"/><path d="M4 21h7"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h6"/><path d="M16 8h4"/><path d="M4 16h4"/><path d="M14 16h6"/><circle cx="13" cy="8" r="2.4"/><circle cx="11" cy="16" r="2.4"/></symbol>
+  <symbol id="i-share" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="12" r="2.6"/><circle cx="18" cy="6" r="2.6"/><circle cx="18" cy="18" r="2.6"/><path d="m8.4 10.8 7.2-3.6"/><path d="m8.4 13.2 7.2 3.6"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 20 6v5.6c0 4.5-3.4 8-8 9.4-4.6-1.4-8-4.9-8-9.4V6z"/><path d="m9 12 2.2 2.2L15.4 10"/></symbol>
+  <symbol id="i-zip" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h4.5L10.5 9H20v10H4z"/><path d="M9 12.5v1.2"/><path d="M9 15.2v1.2"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17"/><path d="M12 3.5c2.4 2.4 3.6 5.4 3.6 8.5S14.4 18.1 12 20.5C9.6 18.1 8.4 15.1 8.4 12S9.6 5.9 12 3.5z"/></symbol>
+  <symbol id="i-ext" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6"/><path d="M20 4 11 13"/><path d="M18 14.5V19a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h4.5"/></symbol>
+</svg>
+
+<header class="site-header">
+  <div class="wrap">
+    <a class="brand" href="./">
+      <span class="brand__mark" aria-hidden="true">D</span>
+      DarkOrnix
+      <small>hosting</small>
+    </a>
+    <nav class="nav" aria-label="Sections">
+      <a href="#how">How it works</a>
+      <a href="#tiers">Tiers</a>
+      <a href="/plans">Plans</a>
+      <a href="#features">Features</a>
+      <a href="#commands">Commands</a>
+      <a href="#faq">FAQ</a>
+    </nav>
+    <div class="header-end">
+      <a class="lang" href="/account"><span>Sign in</span></a>
+      <a class="lang" href="ar/" hreflang="ar" lang="ar" aria-label="اقرأ بالعربية">
+        <svg aria-hidden="true"><use href="#i-globe"/></svg>
+        <span lang="ar">العربية</span>
+      </a>
+      <a class="btn btn--primary" href="https://t.me/D3RkDa7a_Bot" rel="noopener">
+        <svg aria-hidden="true"><use href="#i-send"/></svg>
+        <span>Open<span class="long"> the bot</span></span>
+      </a>
+    </div>
+  </div>
+</header>
+
+<main>
+
+  <!-- ── hero ─────────────────────────────────────────────── -->
+  <section class="hero">
+    <div class="wrap hero__grid">
+      <div>
+        <div class="eyebrow">Telegram bot hosting · v3.1</div>
+        <h1>Send a file.<br>It runs.<br><span class="line-3">You sleep.</span></h1>
+        <p class="hero__sub">
+          DarkOrnix hosts Python and Node scripts from inside a Telegram chat. Attach a
+          <b>.py</b>, <b>.js</b> or <b>.zip</b> file, and the bot installs whatever is missing,
+          starts the process, keeps the log, and brings it back when the host restarts.
+        </p>
+        <div class="hero__actions">
+          <a class="btn btn--primary" href="https://t.me/D3RkDa7a_Bot" rel="noopener">
+            <svg aria-hidden="true"><use href="#i-send"/></svg>
+            Open @D3RkDa7a_Bot
+          </a>
+          <a class="btn btn--ghost" href="#tiers">
+            See the tiers
+            <svg class="arrow" aria-hidden="true"><use href="#i-arrow"/></svg>
+          </a>
+        </div>
+        <div class="hero__facts">
+          <span><i></i>Python · Node · ZIP</span>
+          <span><i></i>Every upload reviewed</span>
+          <span><i></i>Free tier, no card</span>
+        </div>
+      </div>
+
+      <div class="term" role="img" aria-label="Example run: a file is uploaded, approved, its dependency is installed and the script starts.">
+        <div class="term__bar">
+          <span class="term__dots" aria-hidden="true"><i></i><i></i><i></i></span>
+          <span class="term__url">t.me/D3RkDa7a_Bot</span>
+        </div>
+        <div class="term__body" dir="ltr">
+<span class="ln"><span class="t">you</span>   <span class="key">bot.py</span> <span class="mu">· document · python</span></span>
+<span class="ln">      <span class="warn">… upload pending approval</span></span>
+<span class="ln">      <span class="ok">✓ approved</span></span>
+<span class="ln">      <span class="warn">→ installing</span> <span class="mu">telebot</span></span>
+<span class="ln">      <span class="ok">✓ python script bot.py started</span></span>
+<span class="ln">      <span class="mu">pid 4821 · status</span> <span class="ok">● running</span></span>
+<span class="ln">      <span class="mu">log bot.log · auto-restart on</span></span>
+<span class="ln"><span class="t">you</span>   <span class="mu">/recover</span></span>
+<span class="ln">      <span class="ok">✓ recovered 1 script</span></span>
+        </div>
+        <div class="term__cap">Example run, in the chat. No dashboard to learn.</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── how it works ─────────────────────────────────────── -->
+  <section class="section" id="how">
+    <div class="wrap">
+      <div class="sec-head">
+        <div>
+          <div class="eyebrow">01 — How it works</div>
+          <h2>Four steps, one chat</h2>
+        </div>
+        <p>Nothing to install, no server to rent, no SSH. The bot is the control panel.</p>
+      </div>
+
+      <div class="steps">
+        <div class="step">
+          <div class="step__n">01</div>
+          <h3>Send the file</h3>
+          <p>Attach a .py, .js or .zip. A ZIP is unpacked and the bot picks the entry point itself:
+            <code>main.py</code>, <code>bot.py</code>, <code>app.py</code>, or <code>index.js</code>.</p>
+        </div>
+        <div class="step">
+          <div class="step__n">02</div>
+          <h3>A human approves it</h3>
+          <p>Every upload goes to the admins before it runs. Nothing lands on the host unreviewed,
+            and you get a message the moment it is approved.</p>
+        </div>
+        <div class="step">
+          <div class="step__n">03</div>
+          <h3>Dependencies install themselves</h3>
+          <p>If the script dies on a missing module, the bot reads the error, installs the package
+            with pip or npm, and starts it again.</p>
+        </div>
+        <div class="step">
+          <div class="step__n">04</div>
+          <h3>It runs, and it comes back</h3>
+          <p>You get the PID, the status and the log in the chat. After a restart of the host,
+            auto-restart brings your scripts back up: always on Premium, unlocked on Free at three referrals.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── tiers ────────────────────────────────────────────── -->
+  <section class="section" id="tiers">
+    <div class="wrap">
+      <div class="sec-head">
+        <div>
+          <div class="eyebrow">02 — Tiers</div>
+          <h2>Three tiers, real limits</h2>
+        </div>
+        <p>Everyone starts on Free. The limits below are the ones the bot enforces, not marketing numbers.</p>
+      </div>
+
+      <div class="tiers">
+        <article class="tier tier--free">
+          <div class="tier__name"><i aria-hidden="true"></i>Free</div>
+          <p class="tier__lead">Enough for one or two small bots while you figure things out.</p>
+          <ul>
+            <li><svg aria-hidden="true"><use href="#i-check"/></svg><span><b>3</b> hosted files</span></li>
+            <li><svg aria-hidden="true"><use href="#i-check"/></svg><span><b>50 MB</b> per file</span></li>
+            <li><svg aria-hidden="true"><use href="#i-check"/></svg><span>Auto-restart unlocked at <b>3</b> referrals</span></li>
+            <li><svg aria-hidden="true"><use href="#i-check"/></svg><span>Logs, status and file controls</span></li>
+          </ul>
+          <a class="btn btn--ghost" href="https://t.me/D3RkDa7a_Bot" rel="noopener">Start on Free</a>
+          <p class="tier__note">Auto-restart is off until three friends join through your referral link.</p>
+        </article>
+
+        <article class="tier tier--premium">
+          <div class="tier__name"><i aria-hidden="true"></i>Premium</div>
+          <p class="tier__lead">For scripts that have to keep running while you are not looking.</p>
+          <ul>
+            <li><svg aria-hidden="true"><use href="#i-check"/></svg><span><b>10</b> hosted files</span></li>
+            <li><svg aria-hidden="true"><use href="#i-check"/></svg><span><b>200 MB</b> per file</span></li>
+            <li><svg aria-hidden="true"><use href="#i-check"/></svg><span>Auto-restart always on</span></li>
+            <li><svg aria-hidden="true"><use href="#i-check"/></svg><span>Everything in Free</span></li>
+          </ul>
+          <a class="btn btn--primary" href="/plans">Get Premium</a>
+          <p class="tier__note">Pay with Vodafone Cash or InstaPay. The owner approves it by hand and your days start the same moment.</p>
+        </article>
+
+        <article class="tier tier--owner">
+          <div class="tier__name"><i aria-hidden="true"></i>Owner</div>
+          <p class="tier__lead">The account that runs the host. Not a tier you buy.</p>
+          <ul>
+            <li><svg aria-hidden="true"><use href="#i-check"/></svg><span><b>Unlimited</b> files</span></li>
+            <li><svg aria-hidden="true"><use href="#i-check"/></svg><span>No file size limit</span></li>
+            <li><svg aria-hidden="true"><use href="#i-check"/></svg><span>Admin commands: recover, restart all, restart bot</span></li>
+            <li><svg aria-hidden="true"><use href="#i-check"/></svg><span>Upload review queue</span></li>
+          </ul>
+          <a class="btn btn--ghost" href="https://t.me/DarkOrnix" rel="noopener">
+            Contact the owner
+            <svg class="arrow" aria-hidden="true"><use href="#i-arrow"/></svg>
+          </a>
+          <p class="tier__note">Admins get the same rights as the owner account.</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── features ─────────────────────────────────────────── -->
+  <section class="section" id="features">
+    <div class="wrap">
+      <div class="sec-head">
+        <div>
+          <div class="eyebrow">03 — What is inside</div>
+          <h2>The boring parts, handled</h2>
+        </div>
+        <p>The work around a script is usually the work that breaks it. This is what the bot takes off you.</p>
+      </div>
+
+      <div class="feats">
+        <div class="feat">
+          <div class="feat__ic"><svg aria-hidden="true"><use href="#i-install"/></svg></div>
+          <div>
+            <h3>Dependency install, both runtimes</h3>
+            <p>Python packages go in with <code>pip</code>, Node modules with <code>npm</code>, straight from
+              the error the script throws. Then it retries the start.</p>
+          </div>
+        </div>
+        <div class="feat">
+          <div class="feat__ic"><svg aria-hidden="true"><use href="#i-restart"/></svg></div>
+          <div>
+            <h3>Recovery after a restart</h3>
+            <p>Every running script is written to a recovery record. When the host comes back,
+              the bot reads it and starts your scripts again. <code>/recover</code> does the same on demand. Premium has it always; on Free it switches on at three referrals.</p>
+          </div>
+        </div>
+        <div class="feat">
+          <div class="feat__ic"><svg aria-hidden="true"><use href="#i-pulse"/></svg></div>
+          <div>
+            <h3>Status and PID per file</h3>
+            <p>Each file shows whether it is running or stopped, with its process ID.
+              A speed check reports the bot's latency too.</p>
+          </div>
+        </div>
+        <div class="feat">
+          <div class="feat__ic"><svg aria-hidden="true"><use href="#i-logs"/></svg></div>
+          <div>
+            <h3>The log, in the chat</h3>
+            <p>stdout and stderr are captured to a log file per script. Open the tail from the file's
+              buttons and read the error where you already are.</p>
+          </div>
+        </div>
+        <div class="feat">
+          <div class="feat__ic"><svg aria-hidden="true"><use href="#i-sliders"/></svg></div>
+          <div>
+            <h3>Start, stop, restart, delete</h3>
+            <p>Four buttons on every file. Restarting kills the whole process tree first, so you do not
+              end up with two copies of the same script fighting each other.</p>
+          </div>
+        </div>
+        <div class="feat">
+          <div class="feat__ic"><svg aria-hidden="true"><use href="#i-share"/></svg></div>
+          <div>
+            <h3>Referrals that pay in features</h3>
+            <p><code>/refer</code> gives you a link and a QR code. Three people joining through it turns
+              on auto-restart on the Free tier. <code>/leaderboard</code> shows where you stand.</p>
+          </div>
+        </div>
+        <div class="feat">
+          <div class="feat__ic"><svg aria-hidden="true"><use href="#i-shield"/></svg></div>
+          <div>
+            <h3>Reviewed before it runs</h3>
+            <p>Uploads wait for an admin. You see the request ID and get told when it is approved,
+              so a broken or hostile file never gets a free run on the host.</p>
+          </div>
+        </div>
+        <div class="feat">
+          <div class="feat__ic"><svg aria-hidden="true"><use href="#i-zip"/></svg></div>
+          <div>
+            <h3>ZIP projects with folders</h3>
+            <p>Send the whole project. Subfolders, data files and requirements come along, and the bot
+              runs the entry point from the folder it was started in.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── commands ─────────────────────────────────────────── -->
+  <section class="section section--tight" id="commands">
+    <div class="wrap">
+      <div class="sec-head">
+        <div>
+          <div class="eyebrow">04 — Commands</div>
+          <h2>Five for you, three for the host</h2>
+        </div>
+        <p>Everything else is a button. These are the typed commands, exactly as the bot lists them in <code>/help</code>.</p>
+      </div>
+
+      <div class="cmds">
+        <div class="cmdbox">
+          <div class="cmdbox__h"><span>Everyone</span><em>5 commands</em></div>
+          <dl>
+            <div class="row"><code>/start</code><span>Your tier, file count, referrals and rank</span></div>
+            <div class="row"><code>/help</code><span>The full command list and how uploads work</span></div>
+            <div class="row"><code>/refer</code><span>Your referral link, QR code and auto-restart state</span></div>
+            <div class="row"><code>/leaderboard</code><span>Top referrers and your own position</span></div>
+            <div class="row"><code>/stats</code><span>How many scripts are running right now</span></div>
+          </dl>
+        </div>
+        <div class="cmdbox">
+          <div class="cmdbox__h"><span>Owner &amp; admins</span><em>3 commands</em></div>
+          <dl>
+            <div class="row"><code>/recover</code><span>Restart every script that should be running</span></div>
+            <div class="row"><code>/restartall</code><span>Stop and start every hosted script</span></div>
+            <div class="row"><code>/restartbot</code><span>Restart the host bot and tell users first</span></div>
+          </dl>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── faq ──────────────────────────────────────────────── -->
+  <section class="section" id="faq">
+    <div class="wrap">
+      <div class="sec-head">
+        <div>
+          <div class="eyebrow">05 — Questions</div>
+          <h2>What people ask first</h2>
+        </div>
+      </div>
+
+      <div class="faq">
+        <details>
+          <summary>What file types can I upload?</summary>
+          <div class="a"><code>.py</code>, <code>.js</code> and <code>.zip</code>. Anything else is refused
+            before it is stored. Inside a ZIP the bot looks for <code>main.py</code>, <code>bot.py</code>
+            or <code>app.py</code> first, then <code>index.js</code>, <code>main.js</code> or
+            <code>bot.js</code>, and falls back to the first script it finds.</div>
+        </details>
+        <details>
+          <summary>What happens if my script crashes?</summary>
+          <div class="a">Its status flips to stopped and the traceback stays in the log, which you can open
+            from the file's buttons. Restart it from the same place. Auto-restart covers the case where the
+            host itself goes down: scripts are re-launched from the recovery record. On Free that is switched
+            off until you reach three referrals.</div>
+        </details>
+        <details>
+          <summary>What are the limits?</summary>
+          <div class="a">Free holds 3 files at up to 50 MB each. Premium holds 10 files at up to 200 MB each.
+            Owner has no file limit and no size limit. The limit is checked the moment you send a file.</div>
+        </details>
+        <details>
+          <summary>How do I get auto-restart without paying?</summary>
+          <div class="a">Open <code>/refer</code> and share your link or QR code. When three people join the
+            bot through it, auto-restart switches on for your Free account. <code>/leaderboard</code> shows
+            your count as you go.</div>
+        </details>
+        <details>
+          <summary>Does my file go live the second I send it?</summary>
+          <div class="a">No. Every upload is queued for an admin to approve. You get a message with the
+            request ID straight away, and another one when it is approved and started.</div>
+        </details>
+        <details>
+          <summary>How do I get Premium?</summary>
+          <div class="a">Ask the owner in the bot. Premium is activated on your account from the admin
+            panel with an expiry date, and <code>/start</code> then shows your tier and the days left.
+            There is no payment page on this site.</div>
+        </details>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── closing band ─────────────────────────────────────── -->
+  <section class="band">
+    <div class="wrap">
+      <h2>Your script is one message away</h2>
+      <p>Open the bot, send the file, and leave it running. The chat is the dashboard.</p>
+      <div class="hero__actions">
+        <a class="btn btn--primary" href="https://t.me/D3RkDa7a_Bot" rel="noopener">
+          <svg aria-hidden="true"><use href="#i-send"/></svg>
+          Open @D3RkDa7a_Bot
+        </a>
+        <a class="btn btn--ghost" href="https://t.me/DarkOrnix" rel="noopener">
+          Updates &amp; group
+          <svg aria-hidden="true"><use href="#i-ext"/></svg>
+        </a>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <div class="foot">
+      <div class="foot__brand">
+        <a class="brand" href="./">
+          <span class="brand__mark" aria-hidden="true">D</span>
+          DarkOrnix
+          <small>hosting</small>
+        </a>
+        <p>Telegram bot hosting for Python and Node scripts. Send a file, keep the log, keep it running.</p>
+      </div>
+      <div>
+        <h4>The bot</h4>
+        <ul>
+          <li><a href="https://t.me/D3RkDa7a_Bot" rel="noopener">@D3RkDa7a_Bot<svg aria-hidden="true"><use href="#i-ext"/></svg></a></li>
+          <li><a href="#how">How it works</a></li>
+          <li><a href="#tiers">Tiers &amp; limits</a></li>
+          <li><a href="/plans">Plans &amp; prices</a></li>
+          <li><a href="/account">Sign in · my account</a></li>
+        </ul>
+      </div>
+      <div>
+        <h4>Support</h4>
+        <ul>
+          <li><a href="https://t.me/DarkOrnix" rel="noopener">Updates &amp; group<svg aria-hidden="true"><use href="#i-ext"/></svg></a></li>
+          <li><a href="https://t.me/DarkOrnix" rel="noopener">Contact @DarkOrnix<svg aria-hidden="true"><use href="#i-ext"/></svg></a></li>
+          <li><a href="#faq">FAQ</a></li>
+        </ul>
+      </div>
+      <div>
+        <h4>Language</h4>
+        <ul>
+          <li><a href="ar/" hreflang="ar" lang="ar">العربية</a></li>
+          <li><a href="./" hreflang="en" aria-current="page">English</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="foot__bottom">
+      <span>DarkOrnix Hosting Bot · version 3.1 · runs on Telegram</span>
+      <span class="mono">@D3RkDa7a_Bot</span>
+    </div>
+  </div>
+</footer>
+
+
+</body>
+</html>
