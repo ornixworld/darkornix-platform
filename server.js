@@ -481,13 +481,15 @@ app.get('/admin', async (req, res, next) => {
 
     const orderRows = filteredOrders
       .map((o) => {
-        const proofCell = `<a class="link-arrow" href="/api/orders/${esc(o.id)}/proof" target="_blank" rel="noopener">${esc(t(lang, 'admin.proof'))}</a>`;
+        const proofCell = o.has_proof
+          ? `<a class="link-arrow" href="/api/orders/${esc(o.id)}/proof" target="_blank" rel="noopener">${esc(t(lang, 'admin.proof'))}</a>`
+          : `<span class="muted small">${esc(t(lang, 'admin.no_proof'))}</span>`;
         return `<tr data-order-row="${esc(o.id)}">
         <td><a class="mono" href="/orders/${esc(o.id)}">${esc(o.id)}</a><div class="muted small">${esc(fmtDateTime(o.created_at, lang))}</div></td>
         <td><div>${esc([o.plan_name].join(''))}</div><div class="muted small">${esc(o.days)} ${esc(t(lang, 'common.days'))} · ${esc(money(o.amount_egp, lang))}</div></td>
         <td><div class="mono small">${esc(o.telegram_id)}</div></td>
         <td>${statusBadge(o.status, lang)}</td>
-        <td>${o.status === 'proof_submitted' || o.status === 'awaiting_payment' || o.status === 'rejected' ? proofCell : ''}</td>
+        <td>${o.status === 'approved' ? '' : proofCell}</td>
         <td class="row-actions">
           ${
             o.status === 'approved'
