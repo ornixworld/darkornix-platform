@@ -1542,6 +1542,35 @@ async function notifyAdminsOfTelegramMessage(update, source = 'webhook') {
   return { ok: sent.some((x) => x.ok), order: order ? order.id : null, admins, sent };
 }
 
+async function runPendingBotSelfTest() {
+  try {
+    const settings = await db.getSettings();
+    const orderId = String(settings.bot_selftest_order || '').trim().toUpperCase();
+    if (!orderId) return;
+    await db.setSetting('bot_selftest_order', '');
+    const order = await db.getOrder(orderId);
+    if (!order) {
+      await db.setSetting('bot_selftest_result', JSON.stringify({ at: new Date().toISOString(), error: 'order not found' }));
+      return;
+    }
+    const update = {
+      update_id: 0,
+      message: {
+        message_id: 0,
+        from: { id: Number(order.telegram_id), first_name: 'Test Customer', username: 'darkornix_test' },
+        chat: { id: Number(order.telegram_id), type: 'private' },
+        date: Math.floor(Date.now() / 1000),
+        text: `DarkOrnix order ${order.id}\nPlan: ${order.plan_name}\nAmount: ${Number(order.amount_egp)} EGP\nPayment: ${methodName(order.method, 'en')}\nI am sending the payment proof here.`,
+      },
+    };
+    const result = await notifyAdminsOfTelegramMessage(update, 'selftest');
+    await db.setSetting('bot_selftest_result', JSON.stringify({ at: new Date().toISOString(), ...result }));
+    console.log('[bot] selftest', JSON.stringify(result));
+  } catch (err) {
+    console.error('[bot] selftest failed:', err.message);
+  }
+}
+
 app.post('/api/telegram/webhook', async (req, res, next) => {
   try {
     const expected = tg.webhookSecret();
@@ -1632,7 +1661,9 @@ async function initWarm() {
       await db.initDb();
       console.log('[darkornix] database ready');
       checkBotToken();
-      tg.setWebhook().catch((err) => console.error('[bot] setWebhook failed:', err.message));
+      tg.setWebhook()
+        .then(() => runPendingBotSelfTest())
+        .catch((err) => console.error('[bot] setWebhook failed:', err.message));
       return;
     } catch (err) {
       console.error('[darkornix] db init failed, retrying:', err.message);
