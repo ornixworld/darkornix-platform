@@ -311,3 +311,6 @@ html[lang="ar"] .back-link svg { transform: none; }
 .docs h3 { margin-block: 26px 10px; font-size: 1rem; }
 .docs code { font-family: var(--mono); font-size: 0.92em; }
 .docs pre { direction: ltr; text-align: left; unicode-bidi: embed; }
+.pay-method { border: 1px dashed var(--line-strong); border-radius: 10px; padding: 4px 14px 10px; margin-block-end: 12px; }
+.pay-method--chosen { border-style: solid; border-color: rgba(46, 204, 113, 0.35); background: rgba(46, 204, 113, 0.04); }
+.pay-method__head { display: flex; align-items: center; gap: 10px; padding-block: 10px; font-size: 14px; }

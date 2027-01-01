@@ -414,16 +414,30 @@ app.get('/orders/:id', async (req, res, next) => {
       db.getProof(order.id),
       db.listEvents(order.id),
     ]);
-    const method = methodById(order.method);
-    const configured = method ? method.isConfigured(settings) : false;
-    const instructions = method && configured ? method.instructions(order, settings) : [];
+    const chosen = methodById(order.method);
+    const offered = publicMethods(settings).map((m) => ({
+      ...m,
+      instructions: methodById(m.id).instructions(order, settings),
+    }));
+    const configured = chosen ? chosen.isConfigured(settings) : false;
     const canUpload = order.status !== 'approved';
 
-    const instr = instructions
-      .map(
-        (i) => `<div class="pay-row"><span>${esc(lang === 'ar' ? i.label_ar : i.label_en)}</span>
-        <b class="${i.mono ? 'mono' : ''}" ${i.mono ? 'data-copyable' : ''}>${esc(i.value)}</b></div>`
-      )
+    const instr = offered
+      .map((m) => {
+        const rows = m.instructions
+          .map(
+            (i) => `<div class="pay-row"><span>${esc(lang === 'ar' ? i.label_ar : i.label_en)}</span>
+          <b class="${i.mono ? 'mono' : ''}" ${i.mono ? 'data-copyable' : ''}>${esc(i.value)}</b></div>`
+          )
+          .join('');
+        const isChosen = m.id === order.method;
+        return `<div class="pay-method${isChosen ? ' pay-method--chosen' : ''}">
+          <div class="pay-method__head"><b>${esc(lang === 'ar' ? m.name_ar : m.name_en)}</b>${
+            isChosen ? `<span class="badge badge--approved">${esc(t(lang, 'order.chosen'))}</span>` : ''
+          }</div>
+          ${rows}
+        </div>`;
+      })
       .join('');
 
     const timeline = events
