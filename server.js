@@ -4,6 +4,7 @@ import fsp from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
 import * as db from './lib/db.js';
+import * as tg from './lib/telegram.js';
 import {
   verifyTelegramLogin,
   newSessionId,
@@ -1486,6 +1487,117 @@ app.use((err, req, res, next) => {
 });
 
 const port = Number(process.env.PORT || 3000);
+/* ---------- Telegram: admin notification when a customer messages the bot ---------- */
+
+const ORDER_REF_RE = /\bDX-[A-Z0-9]{6}\b/i;
+
+async function notifyAdminsOfTelegramMessage(update, source = 'webhook') {
+  const msg = update && (update.message || update.edited_message);
+  if (!msg) return { ok: false, reason: 'no message in update', sent: [] };
+
+  const from = msg.from || {};
+  const text = String(msg.text || msg.caption || '');
+  const refMatch = text.match(ORDER_REF_RE);
+  let order = null;
+  if (refMatch) order = await db.getOrder(refMatch[0].toUpperCase());
+  if (!order && from.id) order = await db.latestOpenOrderFor(String(from.id));
+
+  const admins = [...new Set([...(await db.adminIds()), ...adminTelegramIds()])];
+  const name = [from.first_name, from.last_name].filter(Boolean).join(' ') || 'unknown';
+  const handle = from.username ? '@' + from.username : 'no username';
+  const attachment = msg.photo ? 'photo' : msg.document ? 'document' : msg.video ? 'video' : msg.audio ? 'audio' : '';
+  const method = order ? (methodName(order.method, 'en') || order.method) : null;
+
+  const lines = [
+    'New payment message on the bot',
+    order ? `Order: ${order.id}` : 'Order: no reference found in the message',
+    order ? `Plan: ${order.plan_name} (${order.days} days)` : null,
+    order ? `Amount: ${Number(order.amount_egp)} EGP` : null,
+    order ? `Payment method: ${method}` : null,
+    order ? `Order status: ${order.status}` : null,
+    `From: ${name} (${handle}) · Telegram ID ${from.id || 'unknown'}`,
+    attachment ? `Attachment: ${attachment}` : null,
+    text ? `Message: ${text.slice(0, 400)}` : 'Message: (no text)',
+    `Admin panel: ${tg.publicBaseUrl()}/admin?tab=orders`,
+  ].filter(Boolean);
+  const body = lines.join('\n');
+
+  const sent = [];
+  for (const chatId of admins) {
+    const r = await tg.sendMessage(chatId, body);
+    const ok = !!(r && r.ok);
+    const messageId = r && r.result ? r.result.message_id : null;
+    await db
+      .addBotNotification({
+        orderId: order ? order.id : null,
+        chatId,
+        messageId,
+        body,
+        source,
+        error: ok ? null : (r && r.description) || 'send failed',
+      })
+      .catch(() => {});
+    sent.push({ chatId, ok, messageId, error: ok ? null : (r && r.description) || 'send failed' });
+  }
+  return { ok: sent.some((x) => x.ok), order: order ? order.id : null, admins, sent };
+}
+
+app.post('/api/telegram/webhook', async (req, res, next) => {
+  try {
+    const expected = tg.webhookSecret();
+    const got = String(req.headers['x-telegram-bot-api-secret-token'] || '');
+    if (!expected || got !== expected) return res.status(401).json({ ok: false });
+    res.json({ ok: true });
+    notifyAdminsOfTelegramMessage(req.body, 'webhook').catch((err) =>
+      console.error('[bot] notify failed:', err.message)
+    );
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/api/admin/telegram/test', requireAdmin, async (req, res, next) => {
+  try {
+    const body = req.body || {};
+    const orderId = String(body.order_id || '').toUpperCase();
+    const order = orderId ? await db.getOrder(orderId) : (await db.listOrders({ limit: 1 }))[0];
+    if (!order) return res.status(404).json({ error: 'no order to build the message from' });
+    const update = {
+      update_id: 0,
+      message: {
+        message_id: 0,
+        from: {
+          id: Number(order.telegram_id),
+          first_name: body.first_name || 'Test Customer',
+          username: body.username || 'darkornix_test',
+        },
+        chat: { id: Number(order.telegram_id), type: 'private' },
+        date: Math.floor(Date.now() / 1000),
+        text: `DarkOrnix order ${order.id}\nPlan: ${order.plan_name}\nAmount: ${Number(order.amount_egp)} EGP\nPayment: ${methodName(order.method, 'en')}\nI am sending the payment proof here.`,
+      },
+    };
+    const result = await notifyAdminsOfTelegramMessage(update, 'admin-test');
+    res.json(result);
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.get('/api/admin/telegram/status', requireAdmin, async (req, res, next) => {
+  try {
+    const [info, recent] = await Promise.all([tg.webhookInfo(), db.listBotNotifications(10)]);
+    res.json({
+      webhook_url: info && info.result ? info.result.url : null,
+      pending_updates: info && info.result ? info.result.pending_update_count : null,
+      last_error: info && info.result ? info.result.last_error_message || null : null,
+      configured_secret: Boolean(tg.webhookSecret()),
+      recent,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
 const server = app.listen(port, () => {
   console.log(`[darkornix] listening on ${port}`);
 });
@@ -1520,6 +1632,7 @@ async function initWarm() {
       await db.initDb();
       console.log('[darkornix] database ready');
       checkBotToken();
+      tg.setWebhook().catch((err) => console.error('[bot] setWebhook failed:', err.message));
       return;
     } catch (err) {
       console.error('[darkornix] db init failed, retrying:', err.message);
