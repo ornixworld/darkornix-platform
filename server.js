@@ -702,9 +702,13 @@ app.post('/api/auth/telegram', async (req, res, next) => {
 
     const payload = req.body && req.body.user ? req.body.user : req.body;
     const result = verifyTelegramLogin(payload, process.env.TELEGRAM_BOT_TOKEN || '');
-    if (!result.ok) return res.status(401).json({ error: result.error });
+    if (!result.ok) {
+      console.warn('[auth] telegram login rejected:', result.error, 'ip', req.ip);
+      return res.status(401).json({ error: result.error });
+    }
 
     const user = await db.upsertUser(result.user);
+    console.log('[auth] telegram login ok', user.telegram_id);
     const sid = newSessionId();
     await db.createSessionRow(sid, user.telegram_id, 60 * 60 * 24 * 30);
     res.setHeader('Set-Cookie', sessionCookie(signSessionId(sid)));
