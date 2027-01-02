@@ -206,7 +206,7 @@ def main_menu(uid):
             [{"text": tr("me_btn"), "callback_data": "me"}, {"text": tr("lang_btn"), "callback_data": "lang:menu"}],
             [{"text": tr("help_btn"), "callback_data": "help"}]]
     if is_admin(uid):
-        rows.append([{"text": " لوحة الإدارة", "callback_data": "admin"}])
+        rows.append([{"text": tr("admin"), "callback_data": "admin"}])
     return {"inline_keyboard": rows}
 
 
@@ -351,7 +351,7 @@ def admin_panel(uid):
 def tools_panel():
     rows = [[{"text": ("✅ " if tool_enabled(x["id"]) else "⛔️ ") + x["name"],
               "callback_data": "adm:toggle:" + x["id"]}] for x in T.TOOLS]
-    rows.append([{"text": tr("back"), "callback_data": "admin"}])
+        rows.append([{"text": tr("admin"), "callback_data": "admin"}])
     return tr("tools_toggle"), {"inline_keyboard": rows}
 
 
