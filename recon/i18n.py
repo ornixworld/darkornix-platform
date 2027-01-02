@@ -5,7 +5,7 @@
 Plain text only: no bold blocks, no decorative characters, no emoji.
 """
 
-LANG = {"current": "ar"}
+LANG = {"current": "en"}
 
 S = {
  "admin": {

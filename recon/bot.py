@@ -205,8 +205,7 @@ def main_menu(uid):
         [{"text": "🔎 " + st.B("Search username"), "callback_data": "g:username"}],
         [{"text": "📧 " + st.B("Email"), "callback_data": "g:email"},
          {"text": "📱 " + st.B("Phone"), "callback_data": "g:phone"}],
-        [{"text": "👤 " + st.B("My account"), "callback_data": "me"},
-         {"text": "🌐 " + st.B("Language"), "callback_data": "lang:menu"}],
+        [{"text": "👤 " + st.B("My account"), "callback_data": "me"}],
         [{"text": "❓ " + st.B("Help"), "callback_data": "help"}],
     ]
     if is_admin(uid):
@@ -456,7 +455,7 @@ def handle_message(msg):
     if row and row["banned"]:
         send(chat_id, tr("stopped"))
         return
-    i18n.set_lang(row["lang"] or "ar")
+    i18n.set_lang(row["lang"] or "en")
 
     # Licence store commands (admin only). Same Postgres rows the Rasid app
     # activates against, reached through the platform's internal endpoint.
@@ -466,8 +465,11 @@ def handle_message(msg):
 
     if text.startswith("/start"):
         if not row["lang"]:
-            send(chat_id, tr("choose_lang"), lang_kb())
-            return
+            c = db()
+            c.execute("UPDATE users SET lang='en' WHERE uid=?", (uid,))
+            c.commit()
+            c.close()
+            i18n.set_lang("en")
         parts = text.split()
         if len(parts) > 1 and parts[1].startswith("ref_"):
             try:
@@ -590,7 +592,7 @@ def handle_callback(cb):
     if row and row["banned"]:
         answer_cb(cid, tr("stopped"), True)
         return
-    i18n.set_lang(row["lang"] or "ar")
+    i18n.set_lang(row["lang"] or "en")
 
     if data.startswith("lang:"):
         code = data[5:]
