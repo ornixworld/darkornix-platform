@@ -21,6 +21,7 @@ import urllib.request
 
 import i18n
 import licence
+import style as st
 import tools as T
 from i18n import t as tr
 
@@ -200,13 +201,16 @@ GROUPS = [("username", "g_username"), ("email", "g_email"), ("phone", "g_phone")
 
 
 def main_menu(uid):
-    rows = [[{"text": tr("find_username"), "callback_data": "g:username"}],
-            [{"text": tr("g_email"), "callback_data": "g:email"}],
-            [{"text": tr("g_phone"), "callback_data": "g:phone"}],
-            [{"text": tr("me_btn"), "callback_data": "me"}, {"text": tr("lang_btn"), "callback_data": "lang:menu"}],
-            [{"text": tr("help_btn"), "callback_data": "help"}]]
+    rows = [
+        [{"text": "🔎 " + st.B("Search username"), "callback_data": "g:username"}],
+        [{"text": "📧 " + st.B("Email"), "callback_data": "g:email"},
+         {"text": "📱 " + st.B("Phone"), "callback_data": "g:phone"}],
+        [{"text": "👤 " + st.B("My account"), "callback_data": "me"},
+         {"text": "🌐 " + st.B("Language"), "callback_data": "lang:menu"}],
+        [{"text": "❓ " + st.B("Help"), "callback_data": "help"}],
+    ]
     if is_admin(uid):
-        rows.append([{"text": tr("admin"), "callback_data": "admin"}])
+        rows.append([{"text": "⚙️ " + st.B("Admin panel"), "callback_data": "admin"}])
     return {"inline_keyboard": rows}
 
 
@@ -246,7 +250,30 @@ def tool_screen(tid):
 
 
 def welcome(uid):
-    return tr("welcome", v=VERSION, n=len([x for x in T.TOOLS if tool_enabled(x["id"])]), credit=CREDIT)
+    c = db()
+    row = c.execute("SELECT * FROM users WHERE uid=?", (uid,)).fetchone()
+    c.close()
+    n = len([x for x in T.TOOLS if tool_enabled(x["id"])])
+    used, lim = used_last_hour(uid), limit_for(uid)
+    inv = invites(uid)
+    handle = ("@" + row["username"]) if row and row["username"] else str(uid)
+    return "\n".join([
+        st.box(st.B("OSINT BOT"), st.B("Version %s" % VERSION)),
+        "",
+        "👤 %s, %s" % (st.B("Welcome"), esc(handle)),
+        "🆔 %s: %s" % (st.B("User id"), uid),
+        "🎫 %s: %d / %d" % (st.B("Limit this hour"), used, lim),
+        "📊 %s: %d" % (st.B("Invites"), inv),
+        "",
+        "⚡ %s:" % st.B("Tools"),
+        "• %s - maigret, sherlock, whatsmy name, social analyzer" % st.B("username"),
+        "• %s - holehe, ignorant, blackbird" % st.B("email"),
+        "• %s - phoneinfoga" % st.B("phone"),
+        "",
+        "📝 " + "أرسل اسم المستخدم في رسالة، وسيصلك الناتج كامل.",
+        "",
+        CREDIT,
+    ])
 
 
 def lang_kb():
@@ -279,7 +306,8 @@ def run_and_reply(chat_id, uid, tid, value, mid=None, file_bytes=None, filename=
             r = T.run_tool(tid, value)
         took = time.time() - t0
         body = "%s\n\n%s\n\n%s" % (
-            esc(r.get("title") or tool["name"]), "\n".join(r.get("lines") or [tr("no_results")]), credit_line())
+            "🔎 " + st.B(r.get("title") or tool["name"]),
+            "\n".join(r.get("lines") or [tr("no_results")]), credit_line())
         kb = {"inline_keyboard": [[{"text": " تقرير", "callback_data": "report:" + tid}],
                                   [{"text": tr("back"), "callback_data": "g:" + tool.get("group", "username")}]]}
         if mid:
@@ -459,7 +487,7 @@ def handle_message(msg):
                     except Exception:
                         pass
                 c.close()
-        send(chat_id, tr("ask_username"), one_screen_kb())
+        send(chat_id, welcome(uid), main_menu(uid))
         return
 
     head = (text.split() or [""])[0].split("@")[0].lower()
@@ -575,7 +603,7 @@ def handle_callback(cb):
         c.execute("UPDATE users SET lang=? WHERE uid=?", (code, uid))
         c.commit(); c.close()
         answer_cb(cid, "تم" if code == "ar" else "Done")
-        send(chat_id, tr("ask_username"), one_screen_kb())
+        send(chat_id, welcome(uid), main_menu(uid))
         return
 
     if data == "menu":
