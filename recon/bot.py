@@ -269,7 +269,7 @@ def welcome(uid):
         "• %s - holehe, ignorant, blackbird" % st.B("email"),
         "• %s - phoneinfoga" % st.B("phone"),
         "",
-        "📝 " + "أرسل اسم المستخدم في رسالة، وسيصلك الناتج كامل.",
+        "📝 " + "Send a username in a message and the full result comes back.",
         "",
         CREDIT,
     ])
@@ -655,9 +655,9 @@ def handle_callback(cb):
             STATE[uid] = {"tool": tid}
         answer_cb(cid)
         tool = T.BY_ID[tid]
-        hint = {"username": "اسم المستخدم", "email": "البريد", "phone": "الرقم بصيغة +",
-                "domain": "النطاق", "text": "القيمة", "file": tr("send_file")}.get(tool["input"], "القيمة")
-        send(chat_id, "%s\nأرسل: %s" % (esc(tool["name"]), hint))
+        hint = {"username": "the username", "email": "the email address", "phone": "the number with a + prefix",
+                "domain": "the domain", "text": "the value", "file": tr("send_file")}.get(tool["input"], "the value")
+        send(chat_id, "%s\nSend: %s" % (esc(tool["name"]), hint))
         return
     if data.startswith("report:"):
         tid = data[7:]

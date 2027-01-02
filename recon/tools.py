@@ -261,35 +261,52 @@ def tool_username(query, progress=None, use_wmn=True):
 
 
 def tool_maigret(query, progress=None):
-    """Real Maigret when it is installed; otherwise say so plainly in English."""
+    """Real Maigret when installed; its own report when it runs, English otherwise."""
     u = query.strip().lstrip("@")
-    if have_cli("maigret", "maigret"):
-        ok, lines = run_cli([os.path.join(PYLIBS, "bin", "maigret"), u, "--json", "simple", "--timeout", "10"]
-                            if os.path.exists(os.path.join(PYLIBS, "bin", "maigret"))
-                            else ["maigret", u, "--json", "simple", "--timeout", "10"], timeout=240)
-        text = "\n".join(lines)
-        if "{" in text:
-            try:
-                data = json.loads(text[text.find("{"):text.rfind("}") + 1])
-                claims = data.get(u) or data.get(u.lower()) or {}
-                found = [k for k, v in claims.items()
-                         if isinstance(v, dict) and (v.get("status", {}) or {}).get("status") == "Claimed"]
-                if found:
-                    out = ["%d accounts found by Maigret." % len(found)]
-                    out += [" " + k for k in sorted(found)[:40]]
-                    if len(found) > 40:
-                        out.append(" and %d more" % (len(found) - 40))
-                    return result("Maigret: %s" % u, out, "Maigret (soxoj)")
-            except Exception:
-                pass
-        tail = [l for l in lines if l.strip()][-25:]
-        if ok and tail:
-            return result("Maigret: %s" % u, tail, "Maigret (soxoj)")
-        return result("Maigret: %s" % u, tail or ["Maigret produced no output."], "Maigret (soxoj)", ok=False)
+    if not have_cli("maigret", "maigret"):
+        return result("Maigret: %s" % u,
+                      ["Maigret is not installed on this server.",
+                       "The built-in Sherlock/WhatsMyName sweep ran instead."],
+                      "Maigret (soxoj)", ok=False, note="external-not-installed")
+    exe = os.path.join(PYLIBS, "bin", "maigret")
+    if not os.path.exists(exe):
+        exe = "maigret"
+    reports = os.path.join(HERE, "reports")
+    os.makedirs(reports, exist_ok=True)
+    cmd = [exe, u, "--no-progressbar", "--top-sites", "150", "--timeout", "6", "--json", "simple"]
+    ok, lines = run_cli(cmd, timeout=300)
+    text = "\n".join(lines)
+    claims = {}
+    try:
+        import glob
+        files = sorted(glob.glob(os.path.join(reports, "report_%s*simple*.json" % u)), key=os.path.getmtime)
+        if files:
+            with open(files[-1], encoding="utf-8") as fh:
+                data = json.load(fh)
+            claims = data.get(u) or data.get(u.lower()) or {}
+    except Exception:
+        pass
+    if not claims and "{" in text:
+        try:
+            data = json.loads(text[text.find("{"):text.rfind("}") + 1])
+            claims = data.get(u) or data.get(u.lower()) or {}
+        except Exception:
+            claims = {}
+    found = [k for k, v in claims.items()
+             if isinstance(v, dict) and (v.get("status", {}) or {}).get("status") == "Claimed"]
+    if found:
+        out = ["%d accounts found by Maigret." % len(found)]
+        out += [" " + k for k in sorted(found)[:40]]
+        if len(found) > 40:
+            out.append(" and %d more" % (len(found) - 40))
+        return result("Maigret: %s" % u, out, "Maigret (soxoj)")
+    noise = ("Searching", "\u2588", "\u2581", "\u2582", "\u2583", "\u2584", "\u2585", "\u2586", "\u2587", "\u2588")
+    clean = [l for l in lines if l.strip() and not any(n in l for n in noise)][-20:]
+    if not found and ok and clean:
+        return result("Maigret: %s" % u, clean, "Maigret (soxoj)")
     return result("Maigret: %s" % u,
-                  ["Maigret is not installed on this server.",
-                   "The built-in Sherlock/WhatsMyName sweep ran instead."],
-                  "Maigret (soxoj)", ok=False, note="external-not-installed")
+                  clean or ["Maigret finished without a readable report for this username."],
+                  "Maigret (soxoj)", ok=False)
 
 
 # ------------------------------------------------------------------- email
