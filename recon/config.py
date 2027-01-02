@@ -2,7 +2,7 @@
 """Configuration: everything that comes from the environment, in one place."""
 import os
 
-VERSION = "1.0.0"
+VERSION = "2.0.0"
 CREDIT = "@DarkOrnix"
 HERE = os.path.dirname(os.path.abspath(__file__))
 
