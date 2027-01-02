@@ -349,9 +349,9 @@ def admin_panel(uid):
 
 
 def tools_panel():
-    rows = [[{"text": ("✅ " if tool_enabled(x["id"]) else "⛔️ ") + x["name"],
+    rows = [[{"text": ("" if tool_enabled(x["id"]) else "x ") + x["name"],
               "callback_data": "adm:toggle:" + x["id"]}] for x in T.TOOLS]
-        rows.append([{"text": tr("admin"), "callback_data": "admin"}])
+    rows.append([{"text": tr("admin"), "callback_data": "admin"}])
     return tr("tools_toggle"), {"inline_keyboard": rows}
 
 
