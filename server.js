@@ -1918,6 +1918,7 @@ async function handleAdminBotMessage(msg) {
 
 app.post('/api/telegram/webhook', async (req, res, next) => {
   try {
+    if (!tg.botEnabled()) return res.status(410).json({ ok: false, stopped: true });
     const expected = tg.webhookSecret();
     const got = String(req.headers['x-telegram-bot-api-secret-token'] || '');
     if (!expected || got !== expected) return res.status(401).json({ ok: false });
@@ -2026,9 +2027,13 @@ async function initWarm() {
       await lic.initLicenses();
       console.log('[darkornix] database ready');
       checkBotToken();
-      tg.setWebhook()
-        .then(() => runPendingBotSelfTest())
-        .catch((err) => console.error('[bot] setWebhook failed:', err.message));
+      if (tg.botEnabled()) {
+        tg.setWebhook()
+          .then(() => runPendingBotSelfTest())
+          .catch((err) => console.error('[bot] setWebhook failed:', err.message));
+      } else {
+        tg.removeWebhook().catch((err) => console.error('[bot] deleteWebhook failed:', err.message));
+      }
       return;
     } catch (err) {
       console.error('[darkornix] db init failed, retrying:', err.message);
