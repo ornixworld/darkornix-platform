@@ -11,6 +11,7 @@ import io
 import json
 import logging
 import os
+import re
 import sqlite3
 import sys
 import threading
@@ -22,21 +23,23 @@ import urllib.request
 import i18n
 import licence
 import style as st
+
+# Package split: config, storage, limits, referrals and the report renderer each
+# live in their own module. The names are imported here so the handlers below
+# read exactly as before.
+from config import (  # noqa: E402
+    API, ADMIN_IDS, BASE_LIMIT, BOT_TOKEN, CREDIT, DB_PATH, LOG_PATH, MAX_LIMIT,
+    PER_INVITE, VERSION,
+)
+from limits import limit_for, used_last_hour  # noqa: E402
+from referrals import invites  # noqa: E402
+from storage import db, init_db, set_setting, setting, tool_enabled, touch  # noqa: E402
+import report as report_module  # noqa: E402
 import tools as T
 from i18n import t as tr
 
-VERSION = "1.0.0"
-BOT_TOKEN = os.environ.get("BOT_TOKEN", "").strip()
-ADMIN_IDS = set(x.strip() for x in os.environ.get("ADMIN_IDS", "").split(",") if x.strip())
 HERE = os.path.dirname(os.path.abspath(__file__))
-DB_PATH = os.environ.get("DB_PATH", os.path.join(HERE, "recon.db"))
-LOG_PATH = os.environ.get("LOG_PATH", os.path.join(HERE, "recon.log"))
-API = "https://api.telegram.org/bot%s/" % BOT_TOKEN
-CREDIT = "@DarkOrnix"
 BOT_USERNAME = None
-BASE_LIMIT = 10
-PER_INVITE = 2
-MAX_LIMIT = 50
 STATE = {}
 STATE_LOCK = threading.Lock()
 LAST_REPORT = {}
@@ -48,78 +51,26 @@ log = logging.getLogger("recon")
 
 # --------------------------------------------------------------------- db
 
-def db():
-    c = sqlite3.connect(DB_PATH, timeout=10)
-    c.row_factory = sqlite3.Row
-    return c
 
 
-def init_db():
-    c = db()
-    c.executescript("""
-    CREATE TABLE IF NOT EXISTS users(
-      uid INTEGER PRIMARY KEY, username TEXT, first_seen INTEGER, last_seen INTEGER,
-      banned INTEGER DEFAULT 0, invited_by INTEGER, runs INTEGER DEFAULT 0, lang TEXT);
-    CREATE TABLE IF NOT EXISTS usage(id INTEGER PRIMARY KEY, uid INTEGER, tool TEXT, ts INTEGER, ok INTEGER);
-    CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);
-    CREATE INDEX IF NOT EXISTS idx_usage_uid_ts ON usage(uid, ts);
-    """)
-    c.commit(); c.close()
 
 
-def setting(k, d=None):
-    c = db(); r = c.execute("SELECT value FROM settings WHERE key=?", (k,)).fetchone(); c.close()
-    return r["value"] if r else d
 
 
-def set_setting(k, v):
-    c = db()
-    c.execute("INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (k, str(v)))
-    c.commit(); c.close()
 
 
-def tool_enabled(tid):
-    return setting("tool:" + tid, "1") == "1"
 
 
-def touch(u):
-    uid = u.get("id")
-    if not uid:
-        return None
-    now = int(time.time())
-    c = db()
-    row = c.execute("SELECT * FROM users WHERE uid=?", (uid,)).fetchone()
-    if row is None:
-        c.execute("INSERT INTO users(uid,username,first_seen,last_seen) VALUES(?,?,?,?)",
-                  (uid, u.get("username") or "", now, now))
-        c.commit()
-        row = c.execute("SELECT * FROM users WHERE uid=?", (uid,)).fetchone()
-        log.info("new user %s @%s", uid, u.get("username"))
-    else:
-        c.execute("UPDATE users SET last_seen=?, username=? WHERE uid=?", (now, u.get("username") or row["username"], uid))
-        c.commit()
-    c.close()
-    return row
 
 
 def is_admin(uid):
     return str(uid) in ADMIN_IDS
 
 
-def invites(uid):
-    c = db(); n = c.execute("SELECT COUNT(*) n FROM users WHERE invited_by=?", (uid,)).fetchone()["n"]; c.close()
-    return n
 
 
-def limit_for(uid):
-    return min(MAX_LIMIT, BASE_LIMIT + PER_INVITE * invites(uid))
 
 
-def used_last_hour(uid):
-    c = db()
-    n = c.execute("SELECT COUNT(*) n FROM usage WHERE uid=? AND ts>?", (uid, int(time.time()) - 3600)).fetchone()["n"]
-    c.close()
-    return n
 
 
 # ---------------------------------------------------------------- telegram
@@ -154,7 +105,7 @@ def edit(chat_id, mid, text, kb=None):
         pass
 
 
-def send_doc(chat_id, filename, content, caption=""):
+def send_doc(chat_id, filename, content, caption="", mime="text/plain; charset=utf-8"):
     """Multipart upload of a generated report file."""
     boundary = "----recon%d" % int(time.time())
     body = io.BytesIO()
@@ -166,7 +117,7 @@ def send_doc(chat_id, filename, content, caption=""):
     part("caption", caption[:1000])
     part("parse_mode", "HTML")
     body.write(("--%s\r\nContent-Disposition: form-data; name=\"document\"; filename=\"%s\"\r\n"
-                "Content-Type: text/plain; charset=utf-8\r\n\r\n" % (boundary, filename)).encode())
+                "Content-Type: %s\r\n\r\n" % (boundary, filename, mime)).encode())
     body.write(content.encode("utf-8"))
     body.write(("\r\n--%s--\r\n" % boundary).encode())
     req = urllib.request.Request(API + "sendDocument", data=body.getvalue(),
@@ -326,19 +277,6 @@ def run_and_reply(chat_id, uid, tid, value, mid=None, file_bytes=None, filename=
             edit(chat_id, mid, tr("tool_failed") + type(e).__name__)
 
 
-def report_file(uid, tid):
-    d = LAST_REPORT.get(uid) or {}
-    tool = T.BY_ID.get(tid, {})
-    lines = ["Recon Bot %s — %s" % (VERSION, tool.get("name", tid)),
-             "Query: %s" % d.get("value", ""),
-             "Date: %s" % d.get("at", ""),
-             "Source: %s" % tool.get("credit", ""),
-             "=" * 46, ""]
-    for line in d.get("lines") or []:
-        clean = line.replace("", "").replace("", "").replace("", "").replace("", "")
-        lines.append(clean)
-    lines += ["", "=" * 46, "William - DarkOrnix"]
-    return "\n".join(lines)
 
 
 # ------------------------------------------------------------------ panels
@@ -662,9 +600,10 @@ def handle_callback(cb):
     if data.startswith("report:"):
         tid = data[7:]
         answer_cb(cid, "…")
-        content = report_file(uid, tid)
-        send_doc(chat_id, "recon-%s-%s.txt" % (tid, time.strftime("%Y%m%d-%H%M")), content,
-                 caption="%s\n%s" % (esc(T.BY_ID.get(tid, {}).get("name", tid)), credit_line()))
+        content = report_module.render(LAST_REPORT.get(uid) or {}, T.BY_ID.get(tid, {}).get("name", tid), T.BY_ID.get(tid, {}).get("credit", ""))
+        send_doc(chat_id, "osint-%s-%s.html" % (tid, time.strftime("%Y%m%d-%H%M")), content,
+                 caption="%s\n%s" % (esc(T.BY_ID.get(tid, {}).get("name", tid)), credit_line()),
+                 mime="text/html")
         return
 
     if not is_admin(uid):

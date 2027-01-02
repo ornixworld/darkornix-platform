@@ -13,6 +13,7 @@ import collections
 import json
 import os
 import queue
+import shutil
 import sqlite3
 import sys
 import threading
@@ -54,6 +55,20 @@ def platform(method, path, body=None, raw=False, timeout=20):
     req = urllib.request.Request(PLATFORM + path, data=data, headers=headers, method=method)
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return r.status, r.read()
+
+
+def seed_maigret_db():
+    """The project carries Maigret's 32k-site database; no download on first run."""
+    src = os.path.join(HERE, "data", "maigret-data.json")
+    dst_dir = os.path.expanduser("~/.maigret")
+    dst = os.path.join(dst_dir, "data.json")
+    try:
+        if os.path.exists(src) and not os.path.exists(dst):
+            os.makedirs(dst_dir, exist_ok=True)
+            shutil.copyfile(src, dst)
+            print("[worker] seeded Maigret database from the vendored copy", flush=True)
+    except Exception as e:
+        print("[worker] maigret seed failed: %s" % e, flush=True)
 
 
 def restore_db():
@@ -212,6 +227,7 @@ def main():
     if not os.environ.get("BOT_TOKEN"):
         print("[worker] FATAL: BOT_TOKEN is not set", flush=True)
         return 2
+    seed_maigret_db()
     restore_db()
     _instrument()
     try:
