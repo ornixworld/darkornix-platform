@@ -9,6 +9,7 @@ talks to the Telegram API directly, and keeps its SQLite database.
 State survives restarts through the platform's Postgres: the database is
 restored on boot from /api/recon/state and pushed back on a timer.
 """
+import collections
 import json
 import os
 import queue
@@ -32,6 +33,8 @@ KEY = os.environ.get("RECON_INTERNAL_KEY", "")
 DB_PATH = os.environ.get("DB_PATH", "/tmp/recon/recon.db")
 
 Q = queue.Queue()
+RECENT = collections.deque(maxlen=12)
+ADMIN_IDS = set(x.strip() for x in os.environ.get("ADMIN_IDS", "").split(",") if x.strip())
 STARTED = time.time()
 PROCESSED = 0
 FAILED = 0
@@ -107,6 +110,19 @@ def sync_loop():
             print("[worker] sync loop error: %s" % traceback.format_exc(), flush=True)
 
 
+def _instrument():
+    original = B.send
+
+    def send(chat_id, text, kb=None, reply_to=None):
+        result = original(chat_id, text, kb, reply_to)
+        if str(chat_id) in ADMIN_IDS:
+            RECENT.append({"at": int(time.time()), "dir": "out", "text": str(text)[:600], "ok": bool(result)})
+            print("[admin] bot -> %s: %s" % (chat_id, str(text).replace("\n", " ")[:160]), flush=True)
+        return result
+
+    B.send = send
+
+
 def process(update):
     if update.get("message"):
         msg = update["message"]
@@ -163,6 +179,7 @@ class Handler(BaseHTTPRequestHandler):
                 "last_error": LAST_ERROR,
                 "db_bytes": os.path.getsize(DB_PATH) if os.path.exists(DB_PATH) else 0,
                 "bot_token": bool(os.environ.get("BOT_TOKEN")),
+                "recent": list(RECENT),
             })
         return self._send(404, {"ok": False})
 
@@ -176,6 +193,12 @@ class Handler(BaseHTTPRequestHandler):
             update = json.loads(self.rfile.read(n) or b"{}")
         except Exception:
             return self._send(400, {"ok": False, "error": "bad json"})
+        msg = update.get("message") or update.get("edited_message") or {}
+        who = (msg.get("from") or {}).get("id") or (update.get("callback_query", {}).get("from") or {}).get("id")
+        if who and str(who) in ADMIN_IDS:
+            RECENT.append({"at": int(time.time()), "dir": "in",
+                           "text": str(msg.get("text") or update.get("callback_query", {}).get("data") or "")[:600]})
+            print("[admin] -> bot: %s" % str(msg.get("text") or update.get("callback_query", {}).get("data") or "")[:160], flush=True)
         Q.put(update)
         return self._send(200, {"ok": True, "queued": Q.qsize()})
 
@@ -186,6 +209,7 @@ def main():
         print("[worker] FATAL: BOT_TOKEN is not set", flush=True)
         return 2
     restore_db()
+    _instrument()
     try:
         B.init_db()
     except Exception:
