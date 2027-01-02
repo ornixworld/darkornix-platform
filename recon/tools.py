@@ -58,6 +58,7 @@ def run_cli(cmd, timeout=240, limit=30):
     except Exception as exc:
         return False, ["failed to start: %s" % type(exc).__name__]
     raw = (proc.stdout or b"").decode("utf-8", "replace") + (proc.stderr or b"").decode("utf-8", "replace")
+    raw = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", raw)
     lines = [l.rstrip() for l in raw.splitlines() if l.strip()]
     if not lines:
         return proc.returncode == 0, ["no output"]
@@ -279,7 +280,10 @@ def tool_maigret(query, progress=None):
     claims = {}
     try:
         import glob
-        files = sorted(glob.glob(os.path.join(reports, "report_%s*simple*.json" % u)), key=os.path.getmtime)
+        files = sorted(
+            glob.glob(os.path.join(reports, "report_%s*simple*.json" % u))
+            + glob.glob(os.path.join(HERE, "report_%s*simple*.json" % u)),
+            key=os.path.getmtime)
         if files:
             with open(files[-1], encoding="utf-8") as fh:
                 data = json.load(fh)
@@ -301,7 +305,8 @@ def tool_maigret(query, progress=None):
             out.append(" and %d more" % (len(found) - 40))
         return result("Maigret: %s" % u, out, "Maigret (soxoj)")
     noise = ("Searching", "\u2588", "\u2581", "\u2582", "\u2583", "\u2584", "\u2585", "\u2586", "\u2587", "\u2588")
-    clean = [l for l in lines if l.strip() and not any(n in l for n in noise)][-20:]
+    skip = ("Searching", "[*]", "[i]", "[-]", "[+] MAIGRET", "DB auto-update", "Running from a script")
+    clean = [l for l in lines if l.strip() and not any(n in l for n in noise) and not any(k in l for k in skip)][-20:]
     if not found and ok and clean:
         return result("Maigret: %s" % u, clean, "Maigret (soxoj)")
     return result("Maigret: %s" % u,
