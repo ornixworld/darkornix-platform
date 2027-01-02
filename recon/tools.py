@@ -157,7 +157,7 @@ def tool_username(query, progress=None, use_wmn=True):
     """Sherlock-style sweep; use_wmn=False limits it to the built-in list."""
     u = query.strip().lstrip("@")
     if not re.match(r"^[A-Za-z0-9._-]{2,40}$", u):
-        return result("فحص يوزرنيم", ["اسم المستخدم غير صالح."], "Sherlock · WhatsMyName", ok=False)
+        return result("فحص يوزرنيم", ["اسم المستخدم غير صالح."], "Sherlock - WhatsMyName", ok=False)
     found, absent, unsure = [], 0, 0
     sites = list(BUILTIN_SITES)
     wmn = cached_json(WMN_URL, "whatsmyname.json") if use_wmn else None
@@ -202,14 +202,14 @@ def tool_username(query, progress=None, use_wmn=True):
                 absent += 1
             else:
                 unsure += 1
-    lines = ["<b>وُجد %d</b> · غير موجود %d · غير مؤكد %d" % (len(found), absent, unsure)]
+    lines = ["وُجد %d - غير موجود %d - غير مؤكد %d" % (len(found), absent, unsure)]
     for name, url in found[:40]:
-        lines.append("• <b>%s</b> — %s" % (name, url))
+        lines.append(" %s — %s" % (name, url))
     if len(found) > 40:
-        lines.append("• و%d غيرها" % (len(found) - 40))
+        lines.append(" و%d غيرها" % (len(found) - 40))
     if not found:
         lines.append("لا حساب مؤكد. الغياب عن القائمة ليس دليلًا على عدم الوجود.")
-    return result("فحص يوزرنيم: %s" % u, lines, "Sherlock · WhatsMyName · %d موقع" % len(uniq))
+    return result("فحص يوزرنيم: %s" % u, lines, "Sherlock - WhatsMyName - %d موقع" % len(uniq))
 
 
 def tool_maigret(query, progress=None):
@@ -222,13 +222,13 @@ def tool_maigret(query, progress=None):
             data = json.loads(txt[txt.find("{"):]) if "{" in txt else {}
             claims = data.get(query, {})
             found = [k for k, v in claims.items() if isinstance(v, dict) and v.get("status", {}).get("status") == "Claimed"]
-            lines = ["<b>%d حساب</b> من قاعدة Maigret." % len(found)]
-            lines += ["• %s" % k for k in found[:40]]
+            lines = ["%d حساب من قاعدة Maigret." % len(found)]
+            lines += [" %s" % k for k in found[:40]]
             return result("Maigret: %s" % query, lines, "Maigret (soxoj)")
         except Exception as e:
             return result("Maigret", ["تعذر تشغيل maigret هنا: %s" % type(e).__name__], "Maigret (soxoj)", ok=False)
-    return result("Maigret", ["<b>maigret</b> غير مثبّت على هذا الخادم.",
-                              "ثبّته بالأمر: <code>pip install maigret</code> ثم أعد المحاولة.",
+    return result("Maigret", ["maigret غير مثبّت على هذا الخادم.",
+                              "ثبّته بالأمر: pip install maigret ثم أعد المحاولة.",
                               "استخدمت بدلًا منه فحص Sherlock/WhatsMyName المدمج."],
                   "Maigret (soxoj)", ok=False, note="external-not-installed")
 
@@ -243,7 +243,7 @@ def tool_email(query, progress=None):
     """Holehe-style: which services already know this address, plus Gravatar and breaches."""
     e = query.strip().lower()
     if "@" not in e:
-        return result("فحص بريد", ["ليس بريدًا صالحًا."], "Holehe · Gravatar", ok=False)
+        return result("فحص بريد", ["ليس بريدًا صالحًا."], "Holehe - Gravatar", ok=False)
     lines = []
     st, body, _ = fetch("https://gravatar.com/avatar/%s?d=404" % md5(e))
     if st == 200:
@@ -257,12 +257,12 @@ def tool_email(query, progress=None):
                 acc = entry.get("accounts") or []
                 if acc:
                     bits.append("%d حساب مرتبط" % len(acc))
-                detail = " · ".join([b for b in bits if b])
+                detail = " - ".join([b for b in bits if b])
             except Exception:
                 pass
-        lines.append("• <b>Gravatar</b>: %s" % detail)
+        lines.append(" Gravatar: %s" % detail)
     else:
-        lines.append("• <b>Gravatar</b>: لا ملف عام")
+        lines.append(" Gravatar: لا ملف عام")
 
     st, body, _ = fetch("https://api.xposedornot.com/v1/check-email/%s" % urllib.parse.quote(e))
     if st == 200:
@@ -270,13 +270,13 @@ def tool_email(query, progress=None):
             j = json.loads(body)
             br = j.get("breaches") or []
             names = br[0] if br and isinstance(br[0], list) else br
-            lines.append("• <b>فهرس التسريبات</b>: %d تسريب معروف" % len(names))
+            lines.append(" فهرس التسريبات: %d تسريب معروف" % len(names))
         except Exception:
-            lines.append("• <b>فهرس التسريبات</b>: استجابة غير مفهومة")
+            lines.append(" فهرس التسريبات: استجابة غير مفهومة")
     elif st == 404:
-        lines.append("• <b>فهرس التسريبات</b>: لا تسريبات معروفة")
+        lines.append(" فهرس التسريبات: لا تسريبات معروفة")
     else:
-        lines.append("• <b>فهرس التسريبات</b>: HTTP %s" % st)
+        lines.append(" فهرس التسريبات: HTTP %s" % st)
 
     domain = e.split("@")[1]
     for rtype, label, name in (("MX", "MX", domain), ("TXT", "DMARC", "_dmarc." + domain)):
@@ -285,11 +285,11 @@ def tool_email(query, progress=None):
             try:
                 j = json.loads(body)
                 ans = [a.get("data", "") for a in (j.get("Answer") or [])]
-                lines.append("• <b>%s</b>: %s" % (label, " | ".join(ans[:3]) if ans else "لا سجلات"))
+                lines.append(" %s: %s" % (label, " | ".join(ans[:3]) if ans else "لا سجلات"))
             except Exception:
-                lines.append("• <b>%s</b>: استجابة غير مفهومة" % label)
-    lines.append("<i>الفهرس العام محدود: غياب البريد عنه لا يعني أنه لم يُسرَّب.</i>")
-    return result("فحص بريد: %s" % e, lines, "Holehe-style · Gravatar · xposedornot")
+                lines.append(" %s: استجابة غير مفهومة" % label)
+    lines.append("الفهرس العام محدود: غياب البريد عنه لا يعني أنه لم يُسرَّب.")
+    return result("فحص بريد: %s" % e, lines, "Holehe-style - Gravatar - xposedornot")
 
 
 def tool_ignorant(query, progress=None):
@@ -299,10 +299,10 @@ def tool_ignorant(query, progress=None):
     st, body, _ = fetch("https://www.pinterest.com/resource/EmailExistsResource/get/?source_url=/&data=" +
                         urllib.parse.quote('{"options":{"email":"%s"}}' % e))
     if st == 200:
-        lines.append("• <b>Pinterest</b>: %s" % ("البريد مسجّل" if '"exists": true' in body.replace(" ", "") else "غير مسجّل"))
+        lines.append(" Pinterest: %s" % ("البريد مسجّل" if '"exists": true' in body.replace(" ", "") else "غير مسجّل"))
     else:
-        lines.append("• <b>Pinterest</b>: تعذر التحقق (HTTP %s)" % st)
-    lines.append("<i>كل خدمة تفحص بشكل مختلف، ولا واحدة منها تؤكد ملكية البريد.</i>")
+        lines.append(" Pinterest: تعذر التحقق (HTTP %s)" % st)
+    lines.append("كل خدمة تفحص بشكل مختلف، ولا واحدة منها تؤكد ملكية البريد.")
     return result("تسجيل البريد: %s" % e, lines, "Ignorant-style")
 
 
@@ -327,7 +327,7 @@ def tool_phone(query, progress=None):
     if q.startswith("00"):
         q = "+" + q[2:]
     if not q.startswith("+") or len(q) < 8:
-        return result("فحص رقم", ["اكتب الرقم بصيغة دولية تبدأ بـ +، مثال: <code>+201234567890</code>"], "PhoneInfoga-style", ok=False)
+        return result("فحص رقم", ["اكتب الرقم بصيغة دولية تبدأ بـ +، مثال: +201234567890"], "PhoneInfoga-style", ok=False)
     digits = q[1:]
     cc = None
     for size in (3, 2, 1):
@@ -338,14 +338,14 @@ def tool_phone(query, progress=None):
         return result("فحص رقم", ["مفتاح الدولة غير معروف."], "PhoneInfoga-style", ok=False)
     country, iso = CC[cc]
     nat = digits[len(cc):]
-    lines = ["• <b>الدولة</b>: %s (+%s)" % (country, cc), "• <b>الصيغة الدولية</b>: <code>+%s %s</code>" % (cc, nat)]
+    lines = [" الدولة: %s (+%s)" % (country, cc), " الصيغة الدولية: +%s %s" % (cc, nat)]
     p = PREFIX.get(iso, {}).get(nat[:2]) or PREFIX.get(iso, {}).get(nat[:1])
     if p:
-        lines.append("• <b>المشغّل</b>: %s" % p[0])
-        lines.append("• <b>نوع الخط</b>: %s" % p[1])
+        lines.append(" المشغّل: %s" % p[0])
+        lines.append(" نوع الخط: %s" % p[1])
     if iso == "NANP":
-        lines.append("• <b>نوع الخط</b>: محمول أو أرضي — لا يمكن التمييز في أمريكا الشمالية")
-    lines.append("<i>لا يوجد مصدر عام مجاني يربط رقمًا بحسابات. المشغّل من البادئة عند الإصدار.</i>")
+        lines.append(" نوع الخط: محمول أو أرضي — لا يمكن التمييز في أمريكا الشمالية")
+    lines.append("لا يوجد مصدر عام مجاني يربط رقمًا بحسابات. المشغّل من البادئة عند الإصدار.")
     return result("فحص رقم: %s" % q, lines, "PhoneInfoga-style")
 
 
@@ -366,10 +366,10 @@ def tool_crtsh(query, progress=None):
             line = line.strip().lower()
             if line and not line.startswith("*.") and (line == d or line.endswith("." + d)):
                 names.add(line)
-    lines = ["<b>%d اسمًا</b> في سجلات الشهادات." % len(names)]
-    lines += ["• %s" % n for n in sorted(names)[:50]]
+    lines = ["%d اسمًا في سجلات الشهادات." % len(names)]
+    lines += [" %s" % n for n in sorted(names)[:50]]
     if len(names) > 50:
-        lines.append("• و%d غيرها" % (len(names) - 50))
+        lines.append(" و%d غيرها" % (len(names) - 50))
     return result("crt.sh: %s" % d, lines, "crt.sh (Sectigo/Comodo CT logs)")
 
 
@@ -384,15 +384,15 @@ def tool_dns(query, progress=None):
             ans = [a.get("data", "") for a in (json.loads(body).get("Answer") or [])]
         except Exception:
             ans = []
-        lines.append("• <b>%s</b>: %s" % (rtype, ", ".join(ans[:4]) if ans else "—"))
+        lines.append(" %s: %s" % (rtype, ", ".join(ans[:4]) if ans else "—"))
     st, body, _ = fetch("https://dns.google/resolve?name=_dmarc.%s&type=TXT" % urllib.parse.quote(d))
     if st == 200:
         try:
             ans = [a.get("data", "") for a in (json.loads(body).get("Answer") or [])]
-            lines.append("• <b>DMARC</b>: %s" % (", ".join(ans[:2]) if ans else "لا سياسة"))
+            lines.append(" DMARC: %s" % (", ".join(ans[:2]) if ans else "لا سياسة"))
         except Exception:
             pass
-    return result("سجلات DNS: %s" % d, lines, "dnsrecon-style · DNS over HTTPS")
+    return result("سجلات DNS: %s" % d, lines, "dnsrecon-style - DNS over HTTPS")
 
 
 def tool_dnstwist(query, progress=None):
@@ -404,8 +404,8 @@ def tool_dnstwist(query, progress=None):
             out = subprocess.run(["dnstwist", "--format", "json", d], capture_output=True, timeout=120)
             data = json.loads(out.stdout.decode("utf-8", "replace") or "[]")
             live = [x for x in data if x.get("dns_a")]
-            lines = ["<b>%d نطاق مشابه مسجّل</b> (من %d توليفة)." % (len(live), len(data))]
-            lines += ["• %s → %s" % (x.get("domain"), x.get("dns_a")) for x in live[:30]]
+            lines = ["%d نطاق مشابه مسجّل (من %d توليفة)." % (len(live), len(data))]
+            lines += [" %s → %s" % (x.get("domain"), x.get("dns_a")) for x in live[:30]]
             return result("dnstwist: %s" % d, lines, "dnstwist (elceef)")
         except Exception:
             pass
@@ -429,8 +429,8 @@ def tool_dnstwist(query, progress=None):
             live.append(host)
         except Exception:
             pass
-    lines = ["<b>%d نطاق مشابه مسجّل</b> من %d جرّبتها." % (len(live), min(120, len(variants)))]
-    lines += ["• %s" % h for h in live[:30]]
+    lines = ["%d نطاق مشابه مسجّل من %d جرّبتها." % (len(live), min(120, len(variants)))]
+    lines += [" %s" % h for h in live[:30]]
     if not live:
         lines.append("لا نطاقات مشابهة مسجّلة في العينة.")
     return result("dnstwist: %s" % d, lines, "dnstwist-style (typosquatting)")
@@ -456,9 +456,9 @@ def tool_harvester(query, progress=None):
         for m in re.findall(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", body):
             if not m.lower().endswith((".png", ".jpg", ".gif", ".webp")):
                 emails.add(m.lower())
-    lines = ["<b>%d بريدًا</b> · <b>%d مضيفًا</b>" % (len(emails), len(hosts))]
-    lines += ["• %s" % e for e in sorted(emails)[:20]]
-    lines += ["• %s" % h for h in sorted(hosts)[:20]]
+    lines = ["%d بريدًا - %d مضيفًا" % (len(emails), len(hosts))]
+    lines += [" %s" % e for e in sorted(emails)[:20]]
+    lines += [" %s" % h for h in sorted(hosts)[:20]]
     if not emails and not hosts:
         lines.append("لا نتائج من المصادر العامة.")
     return result("theHarvester: %s" % d, lines, "theHarvester-style (crt.sh + public pages)")
@@ -474,8 +474,8 @@ def tool_wayback(query, progress=None):
         j = json.loads(body)
         snap = (j.get("archived_snapshots") or {}).get("closest") or {}
         if snap.get("url"):
-            lines = ["• <b>أقرب نسخة</b>: %s" % snap.get("timestamp"),
-                     "• <b>الرابط</b>: %s" % snap.get("url")]
+            lines = [" أقرب نسخة: %s" % snap.get("timestamp"),
+                     "الرابط: %s" % snap.get("url")]
         else:
             lines = ["لا نسخة محفوظة لهذا العنوان."]
     except Exception:
@@ -491,9 +491,9 @@ def tool_ipgeo(query, progress=None):
         j = json.loads(body)
         if not j.get("success", True):
             return result("موقع IP", ["العنوان غير صالح أو غير معروف."], "ipwho.is", ok=False)
-        lines = ["• <b>الدولة</b>: %s (%s)" % (j.get("country"), j.get("country_code")),
-                 "• <b>المدينة</b>: %s" % (j.get("city") or "—"),
-                 "• <b>الشبكة</b>: %s" % (j.get("connection", {}).get("org") or "—")]
+        lines = [" الدولة: %s (%s)" % (j.get("country"), j.get("country_code")),
+                 "المدينة: %s" % (j.get("city") or "—"),
+                 "الشبكة: %s" % (j.get("connection", {}).get("org") or "—")]
         return result("موقع IP: %s" % query, lines, "ipwho.is")
     except Exception:
         return result("موقع IP", ["استجابة غير مفهومة."], "ipwho.is", ok=False)
@@ -507,7 +507,7 @@ def tool_exif(data_bytes, filename="", progress=None):
         try:
             p = subprocess.run(["exiftool", "-"], input=data_bytes, capture_output=True, timeout=30)
             lines = [l for l in p.stdout.decode("utf-8", "replace").splitlines() if ":" in l][:40]
-            return result("بيانات الملف: %s" % (filename or ""), ["• %s" % l for l in lines], "exiftool")
+            return result("بيانات الملف: %s" % (filename or ""), [" %s" % l for l in lines], "exiftool")
         except Exception:
             pass
     lines = []
@@ -523,25 +523,25 @@ def tool_exif(data_bytes, filename="", progress=None):
                 continue
             seglen = int.from_bytes(data_bytes[i + 2:i + 4], "big")
             if marker == 0xE1 and data_bytes[i + 4:i + 10] == b"Exif\x00\x00":
-                lines.append("• يحتوي بيانات EXIF (تاريخ، كاميرا، وأحيانًا إحداثيات GPS)")
+                lines.append(" يحتوي بيانات EXIF (تاريخ، كاميرا، وأحيانًا إحداثيات GPS)")
                 tiff = data_bytes[i + 10:i + 2 + seglen]
                 for tag, label in ((b"\x88\x25", "GPS"),):
                     if tag in tiff:
-                        lines.append("• <b>إحداثيات GPS موجودة داخل الصورة</b>")
+                        lines.append(" إحداثيات GPS موجودة داخل الصورة")
                 break
             i += 2 + seglen
     elif data_bytes[:4] == b"%PDF":
-        lines.append("• ملف PDF")
+        lines.append(" ملف PDF")
         txt = data_bytes[:200000].decode("latin-1", "replace")
         for key in ("/Producer", "/Creator", "/Author", "/CreationDate"):
             m = re.search(re.escape(key) + r"\s*\(([^)]{0,120})\)", txt)
             if m:
-                lines.append("• <b>%s</b>: %s" % (key[1:], m.group(1)))
+                lines.append(" %s: %s" % (key[1:], m.group(1)))
     else:
-        lines.append("• نوع الملف: %s" % (filename.rsplit(".", 1)[-1] if "." in filename else "غير معروف"))
-    lines.append("• الحجم: %.1f كيلوبايت" % (len(data_bytes) / 1024.0))
+        lines.append(" نوع الملف: %s" % (filename.rsplit(".", 1)[-1] if "." in filename else "غير معروف"))
+    lines.append(" الحجم: %.1f كيلوبايت" % (len(data_bytes) / 1024.0))
     if not any("EXIF" in l for l in lines):
-        lines.append("<i>لا بيانات وصفية ظاهرة. كثير من التطبيقات تحذفها عند الإرسال.</i>")
+        lines.append("لا بيانات وصفية ظاهرة. كثير من التطبيقات تحذفها عند الإرسال.")
     return result("بيانات الملف: %s" % (filename or ""), lines, "exiftool-style")
 
 
@@ -564,16 +564,16 @@ def tool_rdap(query, progress=None):
         j = json.loads(body)
     except Exception:
         return result("WHOIS/RDAP", ["استجابة غير مفهومة."], "RDAP", ok=False)
-    lines = ["• <b>النطاق</b>: %s" % j.get("ldhName", d)]
+    lines = [" النطاق: %s" % j.get("ldhName", d)]
     for ev in j.get("events") or []:
-        lines.append("• <b>%s</b>: %s" % (ev.get("eventAction"), (ev.get("eventDate") or "")[:10]))
+        lines.append(" %s: %s" % (ev.get("eventAction"), (ev.get("eventDate") or "")[:10]))
     for ent in j.get("entities") or []:
         if "registrar" in (ent.get("roles") or []):
             for item in ((ent.get("vcardArray") or [None, []])[1] or []):
                 if item and item[0] == "fn":
-                    lines.append("• <b>المسجّل</b>: %s" % item[3])
+                    lines.append(" المسجّل: %s" % item[3])
     for ns in j.get("nameservers") or []:
-        lines.append("• <b>NS</b>: %s" % ns.get("ldhName", ""))
+        lines.append(" NS: %s" % ns.get("ldhName", ""))
     return result("WHOIS/RDAP: %s" % d, lines, "RDAP (rdap.org)")
 
 
@@ -592,11 +592,11 @@ def tool_blackbird(query, progress=None):
     for name, url in checks:
         st, body, _ = fetch(url)
         if st == 200 and q.split("@")[0].lower() in body.lower():
-            lines.append("• <b>%s</b>: موجود — %s" % (name, url))
+            lines.append(" %s: موجود — %s" % (name, url))
         elif st == 404:
-            lines.append("• %s: لا" % name)
+            lines.append(" %s: لا" % name)
         else:
-            lines.append("• %s: غير مؤكد (HTTP %s)" % (name, st))
+            lines.append(" %s: غير مؤكد (HTTP %s)" % (name, st))
     return result("Blackbird: %s" % q, lines, "Blackbird-style")
 
 
@@ -611,12 +611,12 @@ def tool_social(query, progress=None):
         url = tmpl % u
         st, body, final = fetch(url, 12)
         if st == 200 and u.lower() in body.lower() and "login" not in final.lower():
-            lines.append("• <b>%s</b>: محتمل بقوة — %s" % (name, url))
+            lines.append(" %s: محتمل بقوة — %s" % (name, url))
         elif st in (401, 403, 429, 999):
-            lines.append("• %s: محجوب أمام الفحص (HTTP %s)" % (name, st))
+            lines.append(" %s: محجوب أمام الفحص (HTTP %s)" % (name, st))
         else:
-            lines.append("• %s: غير مؤكد" % name)
-    lines.append("<i>هذه المنصات تمنع الفحص الآلي؛ «محتمل» ليست تأكيدًا.</i>")
+            lines.append(" %s: غير مؤكد" % name)
+    lines.append("هذه المنصات تمنع الفحص الآلي؛ «محتمل» ليست تأكيدًا.")
     return result("Social Analyzer: %s" % u, lines, "Social Analyzer-style")
 
 

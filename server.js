@@ -1978,7 +1978,8 @@ const reconPath = () => (process.env.RECON_WEBHOOK_PATH || '').trim();
 const reconKey = () => (process.env.RECON_INTERNAL_KEY || '').trim();
 const reconPort = () => Number(process.env.RECON_PORT || 9099);
 const reconBase = () => `http://127.0.0.1:${reconPort()}`;
-const reconEnabled = () => Boolean(reconToken() && reconPath() && reconKey());
+const reconSwitchOn = () => String(process.env.RECON_ENABLED || '') === '1';
+const reconEnabled = () => Boolean(reconToken() && reconPath() && reconKey() && reconSwitchOn());
 
 function reconSecret() {
   const t = reconToken();
@@ -2068,6 +2069,8 @@ async function setReconWebhook() {
 
 // Telegram -> this service -> loopback -> Python worker.
 app.post('/api/recon/tg/:secret', async (req, res) => {
+  // Off means off: the route refuses everything until RECON_ENABLED=1.
+  if (!reconSwitchOn()) return res.status(410).json({ ok: false, stopped: true });
   const expected = reconPath();
   if (!expected || req.params.secret !== expected) return res.status(404).json({ ok: false });
   const got = String(req.headers['x-telegram-bot-api-secret-token'] || '');
@@ -2093,6 +2096,7 @@ app.get('/api/recon/status', async (req, res) => {
   res.json({
     ok: true,
     enabled: reconEnabled(),
+    switch: reconSwitchOn(),
     python: reconInfo.python,
     licence_bot: tg.botEnabled(),
     child: {
