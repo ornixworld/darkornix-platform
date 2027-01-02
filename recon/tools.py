@@ -653,6 +653,11 @@ TOOLS = [
      "desc": "أقرب نسخة محفوظة من صفحة", "credit": "Internet Archive"},
 ]
 
+# Interface scope, per his instruction: username, email, phone. The domain and
+# site-scan tools stay in the codebase but are not offered in the bot.
+KEEP = ("maigret", "sherlock", "wmn", "social", "holehe", "ignorant", "blackbird", "phoneinfoga")
+TOOLS = [t for t in TOOLS if t["id"] in KEEP]
+
 BY_ID = {t["id"]: t for t in TOOLS}
 
 

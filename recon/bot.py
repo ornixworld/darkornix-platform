@@ -195,14 +195,13 @@ def credit_line():
 
 # ------------------------------------------------------------------ menus
 
-GROUPS = [("username", "g_username"), ("email", "g_email"),
-          ("domain", "g_domain"), ("phone", "g_phone")]
+GROUPS = [("username", "g_username"), ("email", "g_email"), ("phone", "g_phone")]
 
 
 
 def main_menu(uid):
     rows = [[{"text": tr("find_username"), "callback_data": "g:username"}],
-            [{"text": tr("g_email"), "callback_data": "g:email"}, {"text": tr("g_domain"), "callback_data": "g:domain"}],
+            [{"text": tr("g_email"), "callback_data": "g:email"}],
             [{"text": tr("g_phone"), "callback_data": "g:phone"}],
             [{"text": tr("me_btn"), "callback_data": "me"}, {"text": tr("lang_btn"), "callback_data": "lang:menu"}],
             [{"text": tr("help_btn"), "callback_data": "help"}]]
@@ -217,7 +216,7 @@ def one_screen_kb():
 
 def group_menu():
     rows = [[{"text": tr("g_username"), "callback_data": "g:username"}],
-            [{"text": tr("g_email"), "callback_data": "g:email"}, {"text": tr("g_domain"), "callback_data": "g:domain"}],
+            [{"text": tr("g_email"), "callback_data": "g:email"}],
             [{"text": tr("g_phone"), "callback_data": "g:phone"}],
             [{"text": tr("back"), "callback_data": "home"}]]
     return {"inline_keyboard": rows}
@@ -479,9 +478,6 @@ def handle_message(msg):
         return
     if head in ("/email", "/بريد"):
         send(chat_id, tr("pick_tool2"), tool_menu("email"))
-        return
-    if head in ("/domain", "/نطاق"):
-        send(chat_id, tr("pick_tool2"), tool_menu("domain"))
         return
     if head in ("/phone", "/رقم"):
         send(chat_id, tr("pick_tool2"), tool_menu("phone"))
