@@ -272,11 +272,12 @@ def tool_maigret(query, progress=None):
     exe = os.path.join(PYLIBS, "bin", "maigret")
     if not os.path.exists(exe):
         exe = "maigret"
+    QUICK = "Quick scan, 25 sites - not the full 32k Maigret sweep."
     reports = os.path.join(HERE, "reports")
     os.makedirs(reports, exist_ok=True)
-    cmd = [exe, u, "--no-progressbar", "--top-sites", "80", "--timeout", "20",
+    cmd = [exe, u, "--no-progressbar", "--top-sites", "25", "--timeout", "10",
            "--max-connections", "2", "--retries", "1", "--json", "simple"]
-    ok, lines = run_cli(cmd, timeout=300)
+    ok, lines = run_cli(cmd, timeout=180)
     text = "\n".join(lines)
     claims = {}
     try:
@@ -300,18 +301,18 @@ def tool_maigret(query, progress=None):
     found = [k for k, v in claims.items()
              if isinstance(v, dict) and (v.get("status", {}) or {}).get("status") == "Claimed"]
     if found:
-        out = ["%d accounts found by Maigret." % len(found)]
+        out = [QUICK, "%d accounts found by Maigret." % len(found)]
         out += [" " + k for k in sorted(found)[:40]]
         if len(found) > 40:
             out.append(" and %d more" % (len(found) - 40))
-        return result("Maigret: %s" % u, out, "Maigret (soxoj)")
+        return result("Maigret: %s (quick scan, 25 sites)" % u, out, "Maigret (soxoj)")
     noise = ("Searching", "\u2588", "\u2581", "\u2582", "\u2583", "\u2584", "\u2585", "\u2586", "\u2587", "\u2588")
     skip = ("Searching", "[*]", "[i]", "[-]", "[+] MAIGRET", "DB auto-update", "Running from a script")
     clean = [l for l in lines if l.strip() and not any(n in l for n in noise) and not any(k in l for k in skip)][-20:]
     if not found and ok and clean:
-        return result("Maigret: %s" % u, clean, "Maigret (soxoj)")
-    return result("Maigret: %s" % u,
-                  clean or ["Maigret finished without a readable report for this username."],
+        return result("Maigret: %s (quick scan, 25 sites)" % u, [QUICK] + clean, "Maigret (soxoj)")
+    return result("Maigret: %s (quick scan, 25 sites)" % u,
+                  [QUICK] + (clean or ["Maigret finished without a readable report for this username."]),
                   "Maigret (soxoj)", ok=False)
 
 
