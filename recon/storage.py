@@ -1,11 +1,13 @@
 # -*- coding: utf-8 -*-
 """SQLite storage: users, usage, settings."""
 import logging
+import os
 import sqlite3
 import time
 
 from config import DB_PATH, LOG_PATH
 
+os.makedirs(os.path.dirname(LOG_PATH) or ".", exist_ok=True)
 logging.basicConfig(filename=LOG_PATH, level=logging.INFO,
                     format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("recon")
