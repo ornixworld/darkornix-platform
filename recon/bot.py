@@ -243,7 +243,7 @@ def tool_screen(tid):
     tool = T.BY_ID[tid]
     text = "%s\n%s\n\n%s\n\n%s" % (esc(tool["name"]), esc(tool["desc"]),
                                                   esc(tool["credit"]), tr("press_start"))
-    kb = {"inline_keyboard": [[{"text": " ابدأ", "callback_data": "start:" + tid}],
+    kb = {"inline_keyboard": [[{"text": "▶ Start", "callback_data": "start:" + tid}],
                               [{"text": tr("back"), "callback_data": "g:" + tool.get("group", "username")}]]}
     return text, kb
 
@@ -276,7 +276,7 @@ def welcome(uid):
 
 
 def lang_kb():
-    return {"inline_keyboard": [[{"text": "العربية", "callback_data": "lang:ar"},
+    return {"inline_keyboard": [[{"text": "English", "callback_data": "lang:ar"},
                                  {"text": "English", "callback_data": "lang:en"}]]}
 
 
@@ -307,7 +307,7 @@ def run_and_reply(chat_id, uid, tid, value, mid=None, file_bytes=None, filename=
         body = "%s\n\n%s\n\n%s" % (
             "🔎 " + st.B(r.get("title") or tool["name"]),
             "\n".join(r.get("lines") or [tr("no_results")]), credit_line())
-        kb = {"inline_keyboard": [[{"text": " تقرير", "callback_data": "report:" + tid}],
+        kb = {"inline_keyboard": [[{"text": "📄 Report", "callback_data": "report:" + tid}],
                                   [{"text": tr("back"), "callback_data": "g:" + tool.get("group", "username")}]]}
         if mid:
             edit(chat_id, mid, body, kb)
@@ -330,9 +330,9 @@ def report_file(uid, tid):
     d = LAST_REPORT.get(uid) or {}
     tool = T.BY_ID.get(tid, {})
     lines = ["Recon Bot %s — %s" % (VERSION, tool.get("name", tid)),
-             "القيمة / Query: %s" % d.get("value", ""),
-             "التاريخ / Date: %s" % d.get("at", ""),
-             "المصدر / Source: %s" % tool.get("credit", ""),
+             "Query: %s" % d.get("value", ""),
+             "Date: %s" % d.get("at", ""),
+             "Source: %s" % tool.get("credit", ""),
              "=" * 46, ""]
     for line in d.get("lines") or []:
         clean = line.replace("", "").replace("", "").replace("", "").replace("", "")
@@ -347,12 +347,12 @@ def me_panel(uid):
     row = db().execute("SELECT * FROM users WHERE uid=?", (uid,)).fetchone()
     used, lim, inv = used_last_hour(uid), limit_for(uid), invites(uid)
     link = "https://t.me/%s?start=ref_%d" % (BOT_USERNAME or "your_bot", uid)
-    text = ("حسابي\n\n"
-            "التشغيلات الكلية: %d\n"
-            "آخر ساعة: %d من %d\n"
-            "من انضم عبرك: %d (كل دعوة ترفع الحد %d)\n\n"
-            "رابط دعوتك:\n%s\n\n%s" % (row["runs"] if row else 0, used, lim, inv, PER_INVITE, link, credit_line()))
-    return text, {"inline_keyboard": [[{"text": " المتصدرون", "callback_data": "top"}],
+    text = ("My account\n\n"
+            "Total runs: %d\n"
+            "This hour: %d of %d\n"
+            "Joined through you: %d (+%d per invite)\n\n"
+            "Your invite link:\n%s\n\n%s" % (row["runs"] if row else 0, used, lim, inv, PER_INVITE, link, credit_line()))
+    return text, {"inline_keyboard": [[{"text": "🏆 Leaderboard", "callback_data": "top"}],
                                       [{"text": tr("back"), "callback_data": "home"}]]}
 
 
@@ -364,13 +364,13 @@ def admin_panel(uid):
     active = c.execute("SELECT COUNT(DISTINCT uid) n FROM usage WHERE ts>?", (int(time.time()) - 86400,)).fetchone()["n"]
     refs = c.execute("SELECT COUNT(*) n FROM users WHERE invited_by IS NOT NULL").fetchone()["n"]
     c.close()
-    text = ("لوحة الإدارة\n\nالمستخدمون: %d - المحظورون: %d\n"
-            "التشغيلات: %d - نشِطون ٢٤ ساعة: %d\nالإحالات: %d\n\n%s"
+    text = ("Admin panel\n\nUsers: %d - banned: %d\n"
+            "Runs: %d - active 24h: %d\nReferrals: %d\n\n%s"
             % (users, banned, runs, active, refs, credit_line()))
     kb = {"inline_keyboard": [
-        [{"text": " الأدوات", "callback_data": "adm:tools"}, {"text": " الاستخدام", "callback_data": "adm:usage"}],
-        [{"text": " المستخدمون", "callback_data": "adm:users"}, {"text": " الإحالات", "callback_data": "adm:refs"}],
-        [{"text": " سجل التشغيل", "callback_data": "adm:log"}, {"text": " بث", "callback_data": "adm:broadcast"}],
+        [{"text": "Tools", "callback_data": "adm:tools"}, {"text": "Usage", "callback_data": "adm:usage"}],
+        [{"text": "Users", "callback_data": "adm:users"}, {"text": "Referrals", "callback_data": "adm:refs"}],
+        [{"text": "Run log", "callback_data": "adm:log"}, {"text": "Broadcast", "callback_data": "adm:broadcast"}],
         [{"text": tr("back"), "callback_data": "home"}]]}
     return text, kb
 
@@ -406,9 +406,9 @@ def users_panel(q=""):
     kb = []
     for r in rows:
         lines.append("%s %s @%s — %d" % ("⛔️" if r["banned"] else "✅", r["uid"], esc(r["username"] or "—"), r["runs"]))
-        kb.append([{"text": ("فك حظر " if r["banned"] else "حظر ") + str(r["uid"]),
+        kb.append([{"text": ("Unban " if r["banned"] else "Ban ") + str(r["uid"]),
                     "callback_data": ("adm:unban:" if r["banned"] else "adm:ban:") + str(r["uid"])},
-                   {"text": "تصفير الحد " + str(r["uid"]), "callback_data": "adm:reset:" + str(r["uid"])}])
+                   {"text": "Reset limit " + str(r["uid"]), "callback_data": "adm:reset:" + str(r["uid"])}])
     kb.append([{"text": tr("back"), "callback_data": "admin"}])
     return "\n".join(lines), {"inline_keyboard": kb}
 
@@ -431,7 +431,7 @@ def log_panel():
     rows = c.execute("""SELECT u.tool, u.ts, u.ok, s.username FROM usage u LEFT JOIN users s ON s.uid=u.uid
                         ORDER BY u.ts DESC LIMIT 12""").fetchall()
     c.close()
-    lines = ["سجل التشغيل", ""]
+    lines = ["Run log", ""]
     for r in rows:
         lines.append("%s - %s - @%s %s" % (time.strftime("%m-%d %H:%M", time.localtime(r["ts"])),
                                            esc(T.BY_ID.get(r["tool"], {}).get("name", r["tool"])),
@@ -534,7 +534,7 @@ def handle_message(msg):
             return
         body = text[len("/broadcast"):].strip()
         if not body:
-            send(chat_id, "اكتب: /broadcast النص")
+            send(chat_id, "Send: /broadcast your text")
             return
         c = db()
         ids = [r["uid"] for r in c.execute("SELECT uid FROM users WHERE banned=0").fetchall()]
@@ -604,7 +604,7 @@ def handle_callback(cb):
         c = db()
         c.execute("UPDATE users SET lang=? WHERE uid=?", (code, uid))
         c.commit(); c.close()
-        answer_cb(cid, "تم" if code == "ar" else "Done")
+        answer_cb(cid, "Done")
         send(chat_id, welcome(uid), main_menu(uid))
         return
 
@@ -668,7 +668,7 @@ def handle_callback(cb):
         return
 
     if not is_admin(uid):
-        answer_cb(cid, "للمشرف فقط.", True)
+        answer_cb(cid, "Admin only.", True)
         return
     if data == "admin":
         tx, kb = admin_panel(uid); edit(chat_id, mid, tx, kb); answer_cb(cid)
@@ -677,7 +677,7 @@ def handle_callback(cb):
     elif data.startswith("adm:toggle:"):
         tid = data[len("adm:toggle:"):]
         set_setting("tool:" + tid, "0" if tool_enabled(tid) else "1")
-        tx, kb = tools_panel(); edit(chat_id, mid, tx, kb); answer_cb(cid, "تم")
+        tx, kb = tools_panel(); edit(chat_id, mid, tx, kb); answer_cb(cid, "Done")
     elif data == "adm:usage":
         tx, kb = usage_panel(); edit(chat_id, mid, tx, kb); answer_cb(cid)
     elif data == "adm:users":
@@ -687,7 +687,7 @@ def handle_callback(cb):
     elif data == "adm:log":
         tx, kb = log_panel(); edit(chat_id, mid, tx, kb); answer_cb(cid)
     elif data == "adm:broadcast":
-        answer_cb(cid); send(chat_id, "أرسل الآن: /broadcast النص")
+        answer_cb(cid); send(chat_id, "Send: /broadcast your text")
     elif data.startswith("adm:ban:") or data.startswith("adm:unban:") or data.startswith("adm:reset:"):
         parts = data.split(":")
         target = int(parts[2])
@@ -700,7 +700,7 @@ def handle_callback(cb):
             c.execute("DELETE FROM usage WHERE uid=?", (target,))
         c.commit(); c.close()
         log.info("admin %s %s %s", uid, parts[1], target)
-        tx, kb = users_panel(); edit(chat_id, mid, tx, kb); answer_cb(cid, "تم")
+        tx, kb = users_panel(); edit(chat_id, mid, tx, kb); answer_cb(cid, "Done")
     else:
         answer_cb(cid)
 

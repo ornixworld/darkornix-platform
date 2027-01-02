@@ -19,9 +19,17 @@ else
 fi
 
 echo "[tools] fetching phoneinfoga"
-curl -fsSL -o "$BIN/phoneinfoga" \
-  "https://github.com/sundowndev/phoneinfoga/releases/latest/download/phoneinfoga_Linux_x86_64" \
-  && chmod +x "$BIN/phoneinfoga" && echo "[tools] phoneinfoga ok" || echo "[tools] FAILED: phoneinfoga"
+URL="$(curl -fsSL https://api.github.com/repos/sundowndev/phoneinfoga/releases/latest \
+  | grep -oE '"browser_download_url": *"[^"]*Linux_x86_64[^"]*"' | head -1 | cut -d'"' -f4)"
+echo "[tools] phoneinfoga asset: ${URL:-none}"
+if [ -n "${URL:-}" ]; then
+  case "$URL" in
+    *.tar.gz) curl -fsSL -o /tmp/pif.tgz "$URL" && tar -xzf /tmp/pif.tgz -C "$BIN" && chmod +x "$BIN/phoneinfoga" && echo "[tools] phoneinfoga ok" ;;
+    *) curl -fsSL -o "$BIN/phoneinfoga" "$URL" && chmod +x "$BIN/phoneinfoga" && echo "[tools] phoneinfoga ok" ;;
+  esac || echo "[tools] FAILED: phoneinfoga download"
+else
+  echo "[tools] FAILED: no Linux_x86_64 asset in the latest phoneinfoga release"
+fi
 
 echo "[tools] installed:"
 ls -1 "$BIN" 2>/dev/null

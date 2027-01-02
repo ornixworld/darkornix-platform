@@ -274,7 +274,8 @@ def tool_maigret(query, progress=None):
         exe = "maigret"
     reports = os.path.join(HERE, "reports")
     os.makedirs(reports, exist_ok=True)
-    cmd = [exe, u, "--no-progressbar", "--top-sites", "150", "--timeout", "6", "--json", "simple"]
+    cmd = [exe, u, "--no-progressbar", "--top-sites", "150", "--timeout", "25",
+           "--max-connections", "2", "--retries", "1", "--json", "simple"]
     ok, lines = run_cli(cmd, timeout=300)
     text = "\n".join(lines)
     claims = {}
@@ -405,6 +406,10 @@ PREFIX = {"EG": {"10": ("Vodafone", "mobile"), "11": ("Etisalat", "mobile"), "12
 
 def tool_phone(query, progress=None):
     q = re.sub(r"[^0-9+]", "", query)
+    if have_cli("phoneinfoga"):
+        ok, lines = run_cli(["phoneinfoga", "scan", "-n", q], timeout=120, limit=25)
+        if ok and lines and "not installed" not in lines[0]:
+            return result("PhoneInfoga: %s" % q, lines, "PhoneInfoga (sundowndev)")
     if q.startswith("00"):
         q = "+" + q[2:]
     if not q.startswith("+") or len(q) < 8:
