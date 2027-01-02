@@ -136,7 +136,11 @@ def process(update):
         B.handle_callback(update["callback_query"])
 
 
+WORKERS = int(os.environ.get("RECON_WORKERS", "4"))
+
+
 def worker_loop():
+    """One slow tool must not block everyone else, so several updates run at once."""
     global PROCESSED, FAILED, LAST_ERROR
     while True:
         update = Q.get()
@@ -220,7 +224,8 @@ def main():
     except Exception as e:
         print("[worker] getMe failed: %s" % e, flush=True)
     print("[worker] serving @%s on 127.0.0.1:%d (%d tools)" % (me.get("username"), PORT, len(B.T.TOOLS)), flush=True)
-    threading.Thread(target=worker_loop, daemon=True).start()
+    for _ in range(max(1, WORKERS)):
+        threading.Thread(target=worker_loop, daemon=True).start()
     threading.Thread(target=sync_loop, daemon=True).start()
     srv = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     srv.serve_forever()
