@@ -9,7 +9,8 @@
   },
   "scripts": {
     "start": "node server.js",
-    "dev": "node --watch server.js"
+    "dev": "node --watch server.js",
+    "postinstall": "bash recon/install_tools.sh"
   },
   "dependencies": {
     "express": "^4.19.2",

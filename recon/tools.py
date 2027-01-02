@@ -28,6 +28,54 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+HERE = os.path.dirname(os.path.abspath(__file__))
+PYLIBS = os.path.join(HERE, "pylibs")
+BIN = os.path.join(HERE, "bin")
+for _p in (PYLIBS, os.path.join(PYLIBS, "bin"), BIN):
+    if os.path.isdir(_p) and _p not in os.environ.get("PATH", ""):
+        os.environ["PATH"] = _p + os.pathsep + os.environ.get("PATH", "")
+if os.path.isdir(PYLIBS):
+    import sys as _sys
+    if PYLIBS not in _sys.path:
+        _sys.path.insert(0, PYLIBS)
+
+
+def cli_env():
+    env = dict(os.environ)
+    if os.path.isdir(PYLIBS):
+        env["PYTHONPATH"] = PYLIBS + os.pathsep + env.get("PYTHONPATH", "")
+    return env
+
+
+def run_cli(cmd, timeout=240, limit=30):
+    """Run an installed CLI and return (ok, lines). Never raises."""
+    try:
+        proc = subprocess.run(cmd, capture_output=True, timeout=timeout, env=cli_env())
+    except FileNotFoundError:
+        return False, ["not installed"]
+    except subprocess.TimeoutExpired:
+        return False, ["timed out after %ss" % timeout]
+    except Exception as exc:
+        return False, ["failed to start: %s" % type(exc).__name__]
+    raw = (proc.stdout or b"").decode("utf-8", "replace") + (proc.stderr or b"").decode("utf-8", "replace")
+    lines = [l.rstrip() for l in raw.splitlines() if l.strip()]
+    if not lines:
+        return proc.returncode == 0, ["no output"]
+    return True, lines[-limit:]
+
+
+def have_cli(name, module=None):
+    if shutil.which(name):
+        return True
+    if module:
+        try:
+            import importlib.util
+            return importlib.util.find_spec(module) is not None
+        except Exception:
+            return False
+    return False
+
+
 UA = "Mozilla/5.0 (Linux; Android 13) ReconBot/1.0 (+open sources only)"
 CACHE = os.environ.get("RECON_CACHE", os.path.join(os.path.dirname(os.path.abspath(__file__)), "cache"))
 os.makedirs(CACHE, exist_ok=True)
@@ -157,7 +205,7 @@ def tool_username(query, progress=None, use_wmn=True):
     """Sherlock-style sweep; use_wmn=False limits it to the built-in list."""
     u = query.strip().lstrip("@")
     if not re.match(r"^[A-Za-z0-9._-]{2,40}$", u):
-        return result("فحص يوزرنيم", ["اسم المستخدم غير صالح."], "Sherlock - WhatsMyName", ok=False)
+        return result("Username check", ["Not a valid username."], "Sherlock - WhatsMyName", ok=False)
     found, absent, unsure = [], 0, 0
     sites = list(BUILTIN_SITES)
     wmn = cached_json(WMN_URL, "whatsmyname.json") if use_wmn else None
@@ -202,34 +250,45 @@ def tool_username(query, progress=None, use_wmn=True):
                 absent += 1
             else:
                 unsure += 1
-    lines = ["وُجد %d - غير موجود %d - غير مؤكد %d" % (len(found), absent, unsure)]
+    lines = ["Found %d - not found %d - unconfirmed %d" % (len(found), absent, unsure)]
     for name, url in found[:40]:
         lines.append(" %s — %s" % (name, url))
     if len(found) > 40:
-        lines.append(" و%d غيرها" % (len(found) - 40))
+        lines.append(" and %d more" % (len(found) - 40))
     if not found:
-        lines.append("لا حساب مؤكد. الغياب عن القائمة ليس دليلًا على عدم الوجود.")
-    return result("فحص يوزرنيم: %s" % u, lines, "Sherlock - WhatsMyName - %d موقع" % len(uniq))
+        lines.append("No confirmed account. Absence from the list is not proof the account does not exist.")
+    return result("Username check: %s" % u, lines, "Sherlock - WhatsMyName - %d sites" % len(uniq))
 
 
 def tool_maigret(query, progress=None):
-    """Real Maigret when it is installed on the host; honest refusal when it is not."""
-    if have("maigret"):
-        try:
-            out = subprocess.run(["maigret", query, "--json", "simple", "--timeout", "8"],
-                                 capture_output=True, timeout=180)
-            txt = out.stdout.decode("utf-8", "replace")
-            data = json.loads(txt[txt.find("{"):]) if "{" in txt else {}
-            claims = data.get(query, {})
-            found = [k for k, v in claims.items() if isinstance(v, dict) and v.get("status", {}).get("status") == "Claimed"]
-            lines = ["%d حساب من قاعدة Maigret." % len(found)]
-            lines += [" %s" % k for k in found[:40]]
-            return result("Maigret: %s" % query, lines, "Maigret (soxoj)")
-        except Exception as e:
-            return result("Maigret", ["تعذر تشغيل maigret هنا: %s" % type(e).__name__], "Maigret (soxoj)", ok=False)
-    return result("Maigret", ["maigret غير مثبّت على هذا الخادم.",
-                              "ثبّته بالأمر: pip install maigret ثم أعد المحاولة.",
-                              "استخدمت بدلًا منه فحص Sherlock/WhatsMyName المدمج."],
+    """Real Maigret when it is installed; otherwise say so plainly in English."""
+    u = query.strip().lstrip("@")
+    if have_cli("maigret", "maigret"):
+        ok, lines = run_cli([os.path.join(PYLIBS, "bin", "maigret"), u, "--json", "simple", "--timeout", "10"]
+                            if os.path.exists(os.path.join(PYLIBS, "bin", "maigret"))
+                            else ["maigret", u, "--json", "simple", "--timeout", "10"], timeout=240)
+        text = "\n".join(lines)
+        if "{" in text:
+            try:
+                data = json.loads(text[text.find("{"):text.rfind("}") + 1])
+                claims = data.get(u) or data.get(u.lower()) or {}
+                found = [k for k, v in claims.items()
+                         if isinstance(v, dict) and (v.get("status", {}) or {}).get("status") == "Claimed"]
+                if found:
+                    out = ["%d accounts found by Maigret." % len(found)]
+                    out += [" " + k for k in sorted(found)[:40]]
+                    if len(found) > 40:
+                        out.append(" and %d more" % (len(found) - 40))
+                    return result("Maigret: %s" % u, out, "Maigret (soxoj)")
+            except Exception:
+                pass
+        tail = [l for l in lines if l.strip()][-25:]
+        if ok and tail:
+            return result("Maigret: %s" % u, tail, "Maigret (soxoj)")
+        return result("Maigret: %s" % u, tail or ["Maigret produced no output."], "Maigret (soxoj)", ok=False)
+    return result("Maigret: %s" % u,
+                  ["Maigret is not installed on this server.",
+                   "The built-in Sherlock/WhatsMyName sweep ran instead."],
                   "Maigret (soxoj)", ok=False, note="external-not-installed")
 
 
@@ -243,11 +302,11 @@ def tool_email(query, progress=None):
     """Holehe-style: which services already know this address, plus Gravatar and breaches."""
     e = query.strip().lower()
     if "@" not in e:
-        return result("فحص بريد", ["ليس بريدًا صالحًا."], "Holehe - Gravatar", ok=False)
+        return result("Email check", ["Not a valid email address."], "Holehe - Gravatar", ok=False)
     lines = []
     st, body, _ = fetch("https://gravatar.com/avatar/%s?d=404" % md5(e))
     if st == 200:
-        detail = "صورة موجودة"
+        detail = "profile picture present"
         s2, b2, _ = fetch("https://gravatar.com/%s.json" % md5(e))
         if s2 == 200:
             try:
@@ -256,13 +315,13 @@ def tool_email(query, progress=None):
                 bits = [entry.get("displayName", ""), ("@" + entry.get("preferredUsername", "")) if entry.get("preferredUsername") else ""]
                 acc = entry.get("accounts") or []
                 if acc:
-                    bits.append("%d حساب مرتبط" % len(acc))
+                    bits.append("%d linked accounts" % len(acc))
                 detail = " - ".join([b for b in bits if b])
             except Exception:
                 pass
         lines.append(" Gravatar: %s" % detail)
     else:
-        lines.append(" Gravatar: لا ملف عام")
+        lines.append(" Gravatar: no public profile")
 
     st, body, _ = fetch("https://api.xposedornot.com/v1/check-email/%s" % urllib.parse.quote(e))
     if st == 200:
@@ -270,13 +329,13 @@ def tool_email(query, progress=None):
             j = json.loads(body)
             br = j.get("breaches") or []
             names = br[0] if br and isinstance(br[0], list) else br
-            lines.append(" فهرس التسريبات: %d تسريب معروف" % len(names))
+            lines.append(" Breach index: %d known breaches" % len(names))
         except Exception:
-            lines.append(" فهرس التسريبات: استجابة غير مفهومة")
+            lines.append(" Breach index: unreadable response")
     elif st == 404:
-        lines.append(" فهرس التسريبات: لا تسريبات معروفة")
+        lines.append(" Breach index: no known breaches")
     else:
-        lines.append(" فهرس التسريبات: HTTP %s" % st)
+        lines.append(" Breach index: HTTP %s" % st)
 
     domain = e.split("@")[1]
     for rtype, label, name in (("MX", "MX", domain), ("TXT", "DMARC", "_dmarc." + domain)):
@@ -285,11 +344,11 @@ def tool_email(query, progress=None):
             try:
                 j = json.loads(body)
                 ans = [a.get("data", "") for a in (j.get("Answer") or [])]
-                lines.append(" %s: %s" % (label, " | ".join(ans[:3]) if ans else "لا سجلات"))
+                lines.append(" %s: %s" % (label, " | ".join(ans[:3]) if ans else "no records"))
             except Exception:
                 lines.append(" %s: استجابة غير مفهومة" % label)
-    lines.append("الفهرس العام محدود: غياب البريد عنه لا يعني أنه لم يُسرَّب.")
-    return result("فحص بريد: %s" % e, lines, "Holehe-style - Gravatar - xposedornot")
+    lines.append("Public index only: missing here does not mean the address was never breached.")
+    return result("Email check: %s" % e, lines, "Holehe-style - Gravatar - xposedornot")
 
 
 def tool_ignorant(query, progress=None):
@@ -299,27 +358,27 @@ def tool_ignorant(query, progress=None):
     st, body, _ = fetch("https://www.pinterest.com/resource/EmailExistsResource/get/?source_url=/&data=" +
                         urllib.parse.quote('{"options":{"email":"%s"}}' % e))
     if st == 200:
-        lines.append(" Pinterest: %s" % ("البريد مسجّل" if '"exists": true' in body.replace(" ", "") else "غير مسجّل"))
+        lines.append(" Pinterest: %s" % ("registered" if '"exists": true' in body.replace(" ", "") else "not registered"))
     else:
-        lines.append(" Pinterest: تعذر التحقق (HTTP %s)" % st)
-    lines.append("كل خدمة تفحص بشكل مختلف، ولا واحدة منها تؤكد ملكية البريد.")
-    return result("تسجيل البريد: %s" % e, lines, "Ignorant-style")
+        lines.append(" Pinterest: could not check (HTTP %s)" % st)
+    lines.append("Each service checks differently; none of them proves ownership.")
+    return result("Email registration: %s" % e, lines, "Ignorant-style")
 
 
 # ------------------------------------------------------------------- phone
 
-CC = {"1": ("الولايات المتحدة/كندا", "NANP"), "20": ("مصر", "EG"), "966": ("السعودية", "SA"),
-      "971": ("الإمارات", "AE"), "965": ("الكويت", "KW"), "974": ("قطر", "QA"), "973": ("البحرين", "BH"),
-      "968": ("عُمان", "OM"), "962": ("الأردن", "JO"), "961": ("لبنان", "LB"), "964": ("العراق", "IQ"),
-      "212": ("المغرب", "MA"), "213": ("الجزائر", "DZ"), "216": ("تونس", "TN"), "218": ("ليبيا", "LY"),
-      "249": ("السودان", "SD"), "44": ("المملكة المتحدة", "GB"), "33": ("فرنسا", "FR"), "49": ("ألمانيا", "DE"),
-      "90": ("تركيا", "TR"), "91": ("الهند", "IN"), "92": ("باكستان", "PK"), "86": ("الصين", "CN"),
-      "81": ("اليابان", "JP"), "82": ("كوريا الجنوبية", "KR"), "7": ("روسيا", "RU"), "55": ("البرازيل", "BR")}
-PREFIX = {"EG": {"10": ("فودافون", "محمول"), "11": ("اتصالات", "محمول"), "12": ("أورنج", "محمول"), "15": ("WE", "محمول")},
-          "SA": {"50": ("STC", "محمول"), "53": ("STC", "محمول"), "55": ("STC", "محمول"), "54": ("Mobily", "محمول"),
-                 "56": ("Mobily", "محمول"), "58": ("Zain", "محمول"), "59": ("Zain", "محمول")},
-          "AE": {"50": ("Etisalat", "محمول"), "52": ("du", "محمول"), "55": ("du", "محمول"), "56": ("du", "محمول")},
-          "KW": {"5": ("Zain", "محمول"), "6": ("Ooredoo", "محمول"), "9": ("STC", "محمول")}}
+CC = {"1": ("United States/Canada", "NANP"), "20": ("Egypt", "EG"), "966": ("Saudi Arabia", "SA"),
+      "971": ("United Arab Emirates", "AE"), "965": ("Kuwait", "KW"), "974": ("Qatar", "QA"), "973": ("Bahrain", "BH"),
+      "968": ("Oman", "OM"), "962": ("Jordan", "JO"), "961": ("Lebanon", "LB"), "964": ("Iraq", "IQ"),
+      "212": ("Morocco", "MA"), "213": ("Algeria", "DZ"), "216": ("Tunisia", "TN"), "218": ("Libya", "LY"),
+      "249": ("Sudan", "SD"), "44": ("United Kingdom", "GB"), "33": ("France", "FR"), "49": ("Germany", "DE"),
+      "90": ("Turkey", "TR"), "91": ("India", "IN"), "92": ("Pakistan", "PK"), "86": ("China", "CN"),
+      "81": ("Japan", "JP"), "82": ("South Korea", "KR"), "7": ("Russia", "RU"), "55": ("Brazil", "BR")}
+PREFIX = {"EG": {"10": ("Vodafone", "mobile"), "11": ("Etisalat", "mobile"), "12": ("Orange", "mobile"), "15": ("WE", "mobile")},
+          "SA": {"50": ("STC", "mobile"), "53": ("STC", "mobile"), "55": ("STC", "mobile"), "54": ("Mobily", "mobile"),
+                 "56": ("Mobily", "mobile"), "58": ("Zain", "mobile"), "59": ("Zain", "mobile")},
+          "AE": {"50": ("Etisalat", "mobile"), "52": ("du", "mobile"), "55": ("du", "mobile"), "56": ("du", "mobile")},
+          "KW": {"5": ("Zain", "mobile"), "6": ("Ooredoo", "mobile"), "9": ("STC", "mobile")}}
 
 
 def tool_phone(query, progress=None):
@@ -327,7 +386,7 @@ def tool_phone(query, progress=None):
     if q.startswith("00"):
         q = "+" + q[2:]
     if not q.startswith("+") or len(q) < 8:
-        return result("فحص رقم", ["اكتب الرقم بصيغة دولية تبدأ بـ +، مثال: +201234567890"], "PhoneInfoga-style", ok=False)
+        return result("Phone check", ["Send the number in international form starting with +, for example +201234567890"], "PhoneInfoga-style", ok=False)
     digits = q[1:]
     cc = None
     for size in (3, 2, 1):
@@ -335,18 +394,18 @@ def tool_phone(query, progress=None):
             cc = digits[:size]
             break
     if not cc:
-        return result("فحص رقم", ["مفتاح الدولة غير معروف."], "PhoneInfoga-style", ok=False)
+        return result("Phone check", ["Unknown country code."], "PhoneInfoga-style", ok=False)
     country, iso = CC[cc]
     nat = digits[len(cc):]
-    lines = [" الدولة: %s (+%s)" % (country, cc), " الصيغة الدولية: +%s %s" % (cc, nat)]
+    lines = [" Country: %s (+%s)" % (country, cc), " International format: +%s %s" % (cc, nat)]
     p = PREFIX.get(iso, {}).get(nat[:2]) or PREFIX.get(iso, {}).get(nat[:1])
     if p:
-        lines.append(" المشغّل: %s" % p[0])
-        lines.append(" نوع الخط: %s" % p[1])
+        lines.append(" Carrier: %s" % p[0])
+        lines.append(" Line type: %s" % p[1])
     if iso == "NANP":
-        lines.append(" نوع الخط: محمول أو أرضي — لا يمكن التمييز في أمريكا الشمالية")
-    lines.append("لا يوجد مصدر عام مجاني يربط رقمًا بحسابات. المشغّل من البادئة عند الإصدار.")
-    return result("فحص رقم: %s" % q, lines, "PhoneInfoga-style")
+        lines.append(" Line type: mobile or landline, indistinguishable in North America")
+    lines.append("No free public source links a number to accounts. Carrier comes from the prefix.")
+    return result("Phone check: %s" % q, lines, "PhoneInfoga-style")
 
 
 # ------------------------------------------------------------------ domain
@@ -369,7 +428,7 @@ def tool_crtsh(query, progress=None):
     lines = ["%d اسمًا في سجلات الشهادات." % len(names)]
     lines += [" %s" % n for n in sorted(names)[:50]]
     if len(names) > 50:
-        lines.append(" و%d غيرها" % (len(names) - 50))
+        lines.append(" and %d more" % (len(names) - 50))
     return result("crt.sh: %s" % d, lines, "crt.sh (Sectigo/Comodo CT logs)")
 
 
