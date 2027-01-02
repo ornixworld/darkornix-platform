@@ -1,4 +1,6 @@
 import express from 'express';
+import crypto from 'node:crypto';
+import { spawn, execFileSync } from 'node:child_process';
 import path from 'node:path';
 import fsp from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
@@ -1842,16 +1844,13 @@ const BOT_HELP = [
   '/revoke RSID-XXXX-XXXX-XXXX — إلغاء كود',
 ].join('\n');
 
-async function handleAdminBotMessage(msg) {
-  const chatId = msg.chat && msg.chat.id;
-  const text = String(msg.text || '').trim();
-  const [head, ...rest] = text.split(/\s+/);
-  const cmd = head.replace(/@.*$/, '').toLowerCase();
+// The licence commands, as text in and text out, so the same logic can serve
+// the platform's own Telegram bot and the recon bot's admin section.
+async function licenceCommandReply(text, actor = 'admin') {
+  const [head, ...rest] = String(text || '').trim().split(/\s+/);
+  const cmd = (head || '').replace(/@.*$/, '').toLowerCase();
 
-  if (cmd === '/start' || cmd === '/help' || cmd === 'help') {
-    await tg.sendMessage(chatId, BOT_HELP);
-    return;
-  }
+  if (cmd === '/start' || cmd === '/help' || cmd === 'help' || !cmd) return BOT_HELP;
 
   if (cmd === '/code' || cmd === '/كود') {
     const first = (rest[0] || '').toLowerCase();
@@ -1867,53 +1866,45 @@ async function handleAdminBotMessage(msg) {
       days = 30;
     }
     const note = noteParts.join(' ').slice(0, 120);
-    const row = await lic.createIssued({ days, note, issuedBy: `bot:${chatId}` });
-    await tg.sendMessage(
-      chatId,
-      [
-        `كود راسد: ${row.code}`,
-        `المدة: ${days ? days + ' يوم' : 'مدى الحياة'}`,
-        note ? `ملاحظة: ${note}` : null,
-        '',
-        'أرسله للعميل كما هو. يعمل على جهاز واحد فقط.',
-      ].filter(Boolean).join('\n')
-    );
-    return;
+    const row = await lic.createIssued({ days, note, issuedBy: actor });
+    if (!row) return 'تعذّر إنشاء الكود.';
+    return [
+      `كود راسد: ${row.code}`,
+      `المدة: ${days ? days + ' يوم' : 'مدى الحياة'}`,
+      note ? `ملاحظة: ${note}` : null,
+      '',
+      'أرسله للعميل كما هو. يعمل على جهاز واحد فقط.',
+    ].filter(Boolean).join('\n');
   }
 
   if (cmd === '/codes' || cmd === '/اكواد' || cmd === '/الأكواد') {
     const rows = await lic.list(10);
-    if (!rows.length) {
-      await tg.sendMessage(chatId, 'لا توجد أكواد بعد.');
-      return;
-    }
+    if (!rows.length) return 'لا توجد أكواد بعد.';
     const lines = rows.map((r) => {
       const state = r.status === 'pending' ? 'بانتظار' : r.status;
       const plan = r.days ? `${r.days} يوم` : 'مدى الحياة';
       const who = r.telegram_id ? ` · ${r.telegram_id}` : r.device_name ? ` · ${r.device_name}` : '';
       return `${r.code || '(بدون كود) #' + r.id} — ${state} — ${plan}${who}`;
     });
-    await tg.sendMessage(chatId, ['آخر الأكواد:', ...lines].join('\n'));
-    return;
+    return ['آخر الأكواد:', ...lines].join('\n');
   }
 
   if (cmd === '/revoke' || cmd === '/الغاء' || cmd === '/إلغاء') {
     const target = (rest[0] || '').trim();
-    if (!target) {
-      await tg.sendMessage(chatId, 'اكتب الكود بعد الأمر: /revoke RSID-XXXX-XXXX-XXXX');
-      return;
-    }
+    if (!target) return 'اكتب الكود بعد الأمر: /revoke RSID-XXXX-XXXX-XXXX';
     const row = /^\d+$/.test(target) ? await lic.byId(Number(target)) : await lic.byCode(target);
-    if (!row) {
-      await tg.sendMessage(chatId, 'الكود غير موجود.');
-      return;
-    }
-    const done = await lic.revoke(row.id, `bot:${chatId}`);
-    await tg.sendMessage(chatId, done ? `تم إلغاء الكود ${row.code}. التطبيق هيرفضه من أول فحص.` : 'الكود ملغي بالفعل.');
-    return;
+    if (!row) return 'الكود غير موجود.';
+    const done = await lic.revoke(row.id, actor);
+    return done ? `تم إلغاء الكود ${row.code}. التطبيق هيرفضه من أول فحص.` : 'الكود ملغي بالفعل.';
   }
 
-  await tg.sendMessage(chatId, BOT_HELP);
+  return BOT_HELP;
+}
+
+async function handleAdminBotMessage(msg) {
+  const chatId = msg.chat && msg.chat.id;
+  const reply = await licenceCommandReply(String(msg.text || ''), `bot:${chatId}`);
+  await tg.sendMessage(chatId, reply);
 }
 
 app.post('/api/telegram/webhook', async (req, res, next) => {
@@ -1980,6 +1971,180 @@ app.get('/api/admin/telegram/status', requireAdmin, async (req, res, next) => {
   }
 });
 
+/* ---------------- Recon bot: Telegram webhook, Python worker, state ---------------- */
+
+const reconToken = () => (process.env.RECON_BOT_TOKEN || '').trim();
+const reconPath = () => (process.env.RECON_WEBHOOK_PATH || '').trim();
+const reconKey = () => (process.env.RECON_INTERNAL_KEY || '').trim();
+const reconPort = () => Number(process.env.RECON_PORT || 9099);
+const reconBase = () => `http://127.0.0.1:${reconPort()}`;
+const reconEnabled = () => Boolean(reconToken() && reconPath() && reconKey());
+
+function reconSecret() {
+  const t = reconToken();
+  if (!t) return '';
+  return crypto.createHash('sha256').update('recon-webhook:' + t).digest('hex').slice(0, 40);
+}
+
+const reconInfo = { python: '', started_at: null, restarts: 0, last_error: '' };
+let reconChild = null;
+
+function pythonVersion() {
+  for (const bin of ['python3', 'python']) {
+    try {
+      return `${execFileSync(bin, ['-V'], { encoding: 'utf8', timeout: 5000 }).trim()} (${bin})`;
+    } catch {
+      /* try the next name */
+    }
+  }
+  return 'unavailable';
+}
+
+async function ensureReconState() {
+  await db.q(`CREATE TABLE IF NOT EXISTS recon_state (
+    key TEXT PRIMARY KEY,
+    blob BYTEA,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`);
+}
+
+function startReconWorker() {
+  if (!reconEnabled()) {
+    console.log('[recon] worker disabled: RECON_BOT_TOKEN / RECON_WEBHOOK_PATH / RECON_INTERNAL_KEY not all set');
+    return;
+  }
+  const script = path.join(__dirname, 'recon', 'webhook.py');
+  let child;
+  try {
+    child = spawn('python3', [script], {
+      cwd: path.join(__dirname, 'recon'),
+      env: {
+        ...process.env,
+        PYTHONUNBUFFERED: '1',
+        BOT_TOKEN: reconToken(),
+        ADMIN_IDS: process.env.RECON_ADMIN_IDS || '',
+        DB_PATH: process.env.RECON_DB_PATH || '/tmp/recon/recon.db',
+        LOG_PATH: process.env.RECON_LOG_PATH || '/tmp/recon/recon.log',
+        RECON_CACHE: process.env.RECON_CACHE || '/tmp/recon/cache',
+        RECON_PORT: String(reconPort()),
+        RECON_INTERNAL_KEY: reconKey(),
+        PLATFORM_URL: `http://127.0.0.1:${port}`,
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+  } catch (err) {
+    reconInfo.last_error = err.message;
+    console.error('[recon] spawn threw:', err.message);
+    return;
+  }
+  reconChild = child;
+  reconInfo.started_at = new Date().toISOString();
+  child.stdout.on('data', (d) => process.stdout.write('[recon] ' + d.toString()));
+  child.stderr.on('data', (d) => process.stderr.write('[recon] ' + d.toString()));
+  child.on('error', (err) => {
+    reconInfo.last_error = err.message;
+    console.error('[recon] worker error:', err.message);
+  });
+  child.on('exit', (code, signal) => {
+    reconChild = null;
+    reconInfo.restarts += 1;
+    console.error(`[recon] worker exited code=${code} signal=${signal}; restarting in 5s`);
+    setTimeout(startReconWorker, 5000);
+  });
+}
+
+async function setReconWebhook() {
+  if (!reconEnabled()) return null;
+  const url = `${tg.publicBaseUrl()}/api/recon/tg/${reconPath()}`;
+  const body = await tg.callWith(reconToken(), 'setWebhook', {
+    url,
+    secret_token: reconSecret(),
+    allowed_updates: ['message', 'callback_query', 'edited_message'],
+    drop_pending_updates: false,
+  });
+  console.log(`[recon] setWebhook ${url.slice(0, 60)}… -> ${body.ok ? 'ok' : 'failed: ' + body.description}`);
+  return body;
+}
+
+// Telegram -> this service -> loopback -> Python worker.
+app.post('/api/recon/tg/:secret', async (req, res) => {
+  const expected = reconPath();
+  if (!expected || req.params.secret !== expected) return res.status(404).json({ ok: false });
+  const got = String(req.headers['x-telegram-bot-api-secret-token'] || '');
+  if (!reconSecret() || got !== reconSecret()) return res.status(401).json({ ok: false });
+  res.json({ ok: true });
+  if (!reconChild) return;
+  fetch(`${reconBase()}/update`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-recon-key': reconKey() },
+    body: JSON.stringify(req.body || {}),
+  }).catch((err) => console.error('[recon] forward failed:', err.message));
+});
+
+app.get('/api/recon/status', async (req, res) => {
+  if (String(req.headers['x-recon-key'] || '') !== reconKey()) return res.status(401).json({ ok: false });
+  let worker = null;
+  try {
+    const r = await fetch(`${reconBase()}/health`, { signal: AbortSignal.timeout(4000) });
+    worker = await r.json();
+  } catch (err) {
+    worker = { ok: false, error: err.message };
+  }
+  res.json({
+    ok: true,
+    enabled: reconEnabled(),
+    python: reconInfo.python,
+    licence_bot: tg.botEnabled(),
+    child: {
+      running: Boolean(reconChild),
+      pid: reconChild ? reconChild.pid : null,
+      started_at: reconInfo.started_at,
+      restarts: reconInfo.restarts,
+      last_error: reconInfo.last_error,
+    },
+    worker,
+  });
+});
+
+app.get('/api/recon/state', async (req, res, next) => {
+  try {
+    if (String(req.headers['x-recon-key'] || '') !== reconKey()) return res.status(401).json({ ok: false });
+    const { rows } = await db.q('SELECT blob FROM recon_state WHERE key = $1', ['sqlite']);
+    if (!rows.length || !rows[0].blob) return res.status(404).json({ ok: false });
+    res.setHeader('Cache-Control', 'no-store');
+    res.type('application/octet-stream').send(rows[0].blob);
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.put('/api/recon/state', express.raw({ type: '*/*', limit: '8mb' }), async (req, res, next) => {
+  try {
+    if (String(req.headers['x-recon-key'] || '') !== reconKey()) return res.status(401).json({ ok: false });
+    const blob = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+    if (!blob.length) return res.status(400).json({ ok: false, error: 'empty body' });
+    await db.q(
+      `INSERT INTO recon_state(key, blob, updated_at) VALUES ($1, $2, now())
+       ON CONFLICT (key) DO UPDATE SET blob = EXCLUDED.blob, updated_at = now()`,
+      ['sqlite', blob]
+    );
+    res.json({ ok: true, bytes: blob.length });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/api/recon/admin/cmd', async (req, res, next) => {
+  try {
+    if (String(req.headers['x-recon-key'] || '') !== reconKey()) return res.status(401).json({ ok: false });
+    const text = String((req.body && req.body.text) || '').slice(0, 200);
+    const reply = await licenceCommandReply(text, 'bot:recon');
+    res.json({ ok: true, reply });
+  } catch (err) {
+    next(err);
+  }
+});
+
 app.use((req, res) => {
   if (req.path.startsWith('/api/')) return res.status(404).json({ error: 'not found' });
   res.status(404).sendFile(path.join(__dirname, 'public/index.html'));
@@ -2034,6 +2199,14 @@ async function initWarm() {
       } else {
         tg.removeWebhook().catch((err) => console.error('[bot] deleteWebhook failed:', err.message));
       }
+      ensureReconState()
+        .then(() => {
+          reconInfo.python = pythonVersion();
+          console.log('[recon] python:', reconInfo.python);
+          startReconWorker();
+          return setReconWebhook();
+        })
+        .catch((err) => console.error('[recon] init failed:', err.message));
       return;
     } catch (err) {
       console.error('[darkornix] db init failed, retrying:', err.message);
